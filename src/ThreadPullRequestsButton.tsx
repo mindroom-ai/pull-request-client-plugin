@@ -8,7 +8,7 @@
 // the page shows again, every five minutes while the pull request is open or a draft, and when the
 // menu opens (`useBannerRefetch`); without either it asks nothing and goes by what the chips and the
 // menu's rows read.
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import FocusTrap from 'focus-trap-react';
 import { useQueryClient, type Query } from '@tanstack/react-query';
 import { IconButton, type RectCords } from 'folds';
@@ -28,7 +28,7 @@ import {
 } from './presentation';
 import { answerOf, pullRequestKey, STALE_TIME, unlessRefused, usePullRequests } from './queries';
 import { useShownPullRequest } from './shownPullRequest';
-import { Details, PullRequestMenuItem, useBannerRefetch } from './ThreadDetails';
+import { ThreadPullRequestMenuRows, useBannerRefetch } from './ThreadPullRequestMenuRows';
 import { useThreadPullRequests, type ThreadWorktree } from './threadPullRequests';
 import { pluginRootStyle } from './theme';
 import { RoomGitHub, useGitHubAccess } from './token';
@@ -115,6 +115,7 @@ function PullRequestsMenu({
   const shown = useShownPullRequest(roomId);
   const [anchor, setAnchor] = useState<RectCords>();
   const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   // Set when a choice, Escape or a press over the button closes the menu, which then gives the
   // focus back to its button once the menu's focus trap is gone. A press elsewhere leaves it be.
   const refocus = useRef(false);
@@ -152,32 +153,6 @@ function PullRequestsMenu({
   const choose = () => {
     refocus.current = true;
     setAnchor(undefined);
-  };
-  const item = (pullRequest: PullRequestRef | undefined, rows: ReactNode) => {
-    // The worktree: an item a reader hears among the others, which does nothing. It takes the
-    // focus as the others do, so a menu of it alone still has something its focus trap can hold.
-    if (pullRequest === undefined) {
-      return (
-        <div
-          role="menuitem"
-          aria-disabled="true"
-          tabIndex={0}
-          className="mrpr-thread-menu-item mrpr-thread-menu-worktree"
-        >
-          {rows}
-        </div>
-      );
-    }
-    return (
-      <PullRequestMenuItem
-        pullRequest={pullRequest}
-        panel={panel}
-        current={current}
-        onClose={choose}
-      >
-        {rows}
-      </PullRequestMenuItem>
-    );
   };
 
   return (
@@ -221,6 +196,7 @@ function PullRequestsMenu({
           <FocusTrap
             focusTrapOptions={{
               initialFocus: false,
+              fallbackFocus: () => menuRef.current!,
               returnFocusOnDeactivate: false,
               clickOutsideDeactivates: closeOutside,
               escapeDeactivates: () => {
@@ -230,13 +206,19 @@ function PullRequestsMenu({
               },
             }}
           >
-            <Menu role="menu" aria-label={label} className="mrpr-thread-menu">
-              <Details
+            <Menu
+              ref={menuRef}
+              tabIndex={-1}
+              role="menu"
+              aria-label={label}
+              className="mrpr-thread-menu"
+            >
+              <ThreadPullRequestMenuRows
                 pullRequests={pullRequests}
                 worktree={worktree}
-                item={item}
-                className="mrpr-thread-menu-rows"
-                inBanner
+                panel={panel}
+                current={current}
+                onClose={choose}
               />
             </Menu>
           </FocusTrap>

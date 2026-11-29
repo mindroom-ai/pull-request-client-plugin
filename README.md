@@ -2,14 +2,14 @@
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/mindroom-ai/pull-request-client-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/mindroom-ai/pull-request-client-plugin/actions/workflows/ci.yml)
-[![Client SDK](https://img.shields.io/badge/MindRoom%20Chat%20SDK-71-blue)](https://github.com/mindroom-ai/mindroom-chat/blob/main/docs/client-plugins.md)
+[![Client SDK](https://img.shields.io/badge/MindRoom%20Chat%20SDK-72-blue)](https://github.com/mindroom-ai/mindroom-chat/blob/main/docs/client-plugins.md)
 
 <picture>
   <source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/mindroom-ai/mindroom/main/assets/logo/logo-mark-animated.svg" />
   <img src="https://raw.githubusercontent.com/mindroom-ai/mindroom/main/assets/logo/logo-mark.svg" alt="MindRoom Logo" align="right" width="120" />
 </picture>
 
-A [MindRoom Chat](https://github.com/mindroom-ai/mindroom-chat) client plugin that brings GitHub pull requests and git worktree branches directly into rooms — with status chips on Compact thread cards, rich hover and thread-detail previews, a thread header PR menu, and an in-room side panel for reviewing summaries, timelines, changed files, syntax-highlighted diffs, and merge actions.
+A [MindRoom Chat](https://github.com/mindroom-ai/mindroom-chat) client plugin that brings GitHub pull requests and git worktree branches directly into rooms — with status chips on Compact thread cards, interactive link previews and linked-thread shortcuts, a thread header PR menu, and an in-room side panel for reviewing summaries, timelines, changed files, syntax-highlighted diffs, and merge actions.
 
 Click any pull request link or chip to open it beside the conversation (click again while it is open to jump to GitHub). The pull request card and diff viewer are adapted from [T3 Code](https://github.com/pingdotgg/t3code) (MIT, see [NOTICE](NOTICE)).
 
@@ -63,7 +63,7 @@ Pair this client plugin with MindRoom's backend plugins to populate thread cards
 
 ### Custom builds & Docker
 
-To build MindRoom Chat with a local checkout of this plugin, install dependencies here once (`.npmrc` sets `legacy-peer-deps` so `@pierre/*` shares the client's React) and pass its absolute path via `MINDROOM_CLIENT_PLUGINS` (see [`docs/client-plugins.md`](https://github.com/mindroom-ai/mindroom-chat/blob/main/docs/client-plugins.md)). Requires MindRoom Chat client SDK `71` or later:
+To build MindRoom Chat with a local checkout of this plugin, install dependencies here once (`.npmrc` sets `legacy-peer-deps` so `@pierre/*` shares the client's React) and pass its absolute path via `MINDROOM_CLIENT_PLUGINS` (see [`docs/client-plugins.md`](https://github.com/mindroom-ai/mindroom-chat/blob/main/docs/client-plugins.md)). Requires MindRoom Chat client SDK `72` or later:
 
 ```bash
 git clone https://github.com/mindroom-ai/pull-request-client-plugin.git
@@ -115,9 +115,10 @@ Every fine-grained token automatically includes **Metadata: Read**. Grant these 
 <summary><b>Thread chips, worktrees &amp; Matrix state</b></summary>
 
 - **Linked pull requests (`com.mindroom.thread.pull_request`):** Written by [`pull-request-plugin`](https://github.com/mindroom-ai/pull-request-plugin) into room state with compact JSON key `["<thread_root_event_id>","<owner>/<repo>#<number>"]` (only `<owner>/<repo>` is lowercased; `<thread_root_event_id>` preserves its original case) and content `{"url","set_by","set_at"}` (`{}` when unlinked).
-- **Compact card chips:** Show up to 2 PR chips on desktop (1 on phone) plus `+N`, sorted open-first once summaries load (prefixing repo names when links span multiple repos). On fine-pointer devices, hovering a chip or message PR link for 150 ms opens a read-only preview card; clicking opens the side panel (on phone, tapping a message link opens an inline card first).
-- **Thread worktrees (`com.mindroom.thread.worktree`):** Written by [`thread-worktree-plugin`](https://github.com/mindroom-ai/thread-worktree-plugin) with state key `<thread_root_event_id>` and content `{"path","branch","repo","set_by","set_at"}` (`{}` when cleared). Shown as a branch chip on cards with no linked PRs, and below PRs in thread details and the thread header menu (marking matching PRs with `this worktree`).
-- **Thread header button &amp; details:** Displays one status-colored PR button (draft if all draft, open if any open, merged if all merged, else closed) that opens a scrollable menu of every linked PR and the worktree; Compact card hover and thread menus show the same details.
+- **Compact card chips:** Show up to 2 PR chips on desktop (1 on phone) plus `+N`, sorted open-first once summaries load (prefixing repo names when links span multiple repos). On fine-pointer devices, hovering a chip shows a read-only preview. Message PR links show an interactive preview on hover or on tap when the side panel would cover the room. Desktop clicks open the side panel first.
+- **Thread worktrees (`com.mindroom.thread.worktree`):** Written by [`thread-worktree-plugin`](https://github.com/mindroom-ai/thread-worktree-plugin) with state key `<thread_root_event_id>` and content `{"path","branch","repo","set_by","set_at"}` (`{}` when cleared). Shown as a branch chip on cards with no linked PRs, and below PRs in the thread header menu (marking matching PRs with `this worktree`).
+- **Thread header PR menu:** Displays a status-colored button that lists the thread’s related PRs and worktree. Large menus are searchable and fold merged PRs.
+- **Linked threads:** The PR panel and link previews can jump to threads that link the PR in any joined room, even when GitHub data is unavailable. The panel’s top bar keeps those links available while reading a diff.
 - **Panel polish:** Scales with MindRoom Chat page zoom, persists dragged file-tree width and per-file viewed marks in browser storage, shows a lines breakdown tooltip (code, tests, generated, docs), and offers diff options (split/stacked, wrap lines, hide tests, hide whitespace, collapse/expand all).
 
 </details>

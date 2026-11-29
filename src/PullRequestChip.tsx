@@ -44,10 +44,12 @@ export function useSettledVisibility(element: Element | null): boolean {
 
 export function PullRequestChip({
   pullRequest,
+  roomId,
   showRepository,
   opensPanel = false,
 }: {
   pullRequest: PullRequestRef;
+  roomId: string;
   /** Whether the repository's name shows before the number. */
   showRepository: boolean;
   /** Whether a click on a thread card's chip opens the pull request in the side panel. */
@@ -97,6 +99,7 @@ export function PullRequestChip({
           id={hoverCardId}
           anchor={element}
           pullRequest={pullRequest}
+          roomId={roomId}
           pr={pr}
           error={error}
           checks={checkList}

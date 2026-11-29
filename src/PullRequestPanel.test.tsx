@@ -7,6 +7,12 @@ import { renderPluginComponent } from '@mindroom/client-sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PullRequestRef } from './github';
 import plugin from './index';
+import {
+  addTestRoom,
+  emptyMatrixClient,
+  linkTestThread,
+  testMatrixClient,
+} from './testing/matrixClient';
 import PullRequestPanel from './PullRequestPanel';
 import { resetPullRequestActions } from './actions/usePullRequestActions';
 import { useShownPullRequest } from './shownPullRequest';
@@ -93,6 +99,13 @@ vi.mock('@mindroom/client-sdk/ui', async (importOriginal) => {
   };
 });
 
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock('@mindroom/client-sdk/room', async (original) => ({
+  ...(await original<typeof import('@mindroom/client-sdk/room')>()),
+  useThreadTitle: () => 'Discuss the diff',
+  useRoomNavigate: () => ({ navigateRoomThread: navigate }),
+}));
+
 const REQUEST = { owner: 'mindroom-ai', repo: 'mindroom-chat', number: 200 };
 
 const pull = (over: Record<string, unknown> = {}) => ({
@@ -123,6 +136,11 @@ vi.mock('focus-trap-react', async () => ({
 }));
 
 const click = (element: HTMLElement) => act(async () => element.click());
+const type = (field: HTMLElement, value: string) =>
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
 
 // Polls as testing-library's findBy queries do: outside React's act environment, so that what the
 // answered requests change renders as it comes.
@@ -147,7 +165,7 @@ const show = async (...args: [] | [unknown]) => {
     <QueryClientProvider client={client}>
       <PullRequestPanel roomId="!room:example.org" request={request} />
     </QueryClientProvider>,
-    { id: 'pull-requests', plugin }
+    { id: 'pull-requests', plugin, client: emptyMatrixClient }
   );
 };
 
@@ -234,7 +252,11 @@ describe('PullRequestPanel', () => {
         <ShownProbe />
       </QueryClientProvider>
     );
-    const view = await renderPluginComponent(page(true), { id: 'pull-requests', plugin });
+    const view = await renderPluginComponent(page(true), {
+      id: 'pull-requests',
+      plugin,
+      client: emptyMatrixClient,
+    });
     expect(shown).toEqual(REQUEST);
     view.rerender(page(false));
     expect(shown).toBeUndefined();
@@ -258,7 +280,11 @@ describe('PullRequestPanel', () => {
         <ShownProbe />
       </QueryClientProvider>
     );
-    const view = await renderPluginComponent(page(true), { id: 'pull-requests', plugin });
+    const view = await renderPluginComponent(page(true), {
+      id: 'pull-requests',
+      plugin,
+      client: emptyMatrixClient,
+    });
     expect(shown).toEqual(next);
     view.rerender(page(false));
     expect(shown).toEqual(next);
@@ -728,7 +754,11 @@ describe('PullRequestPanel', () => {
           <PullRequestPanel roomId="!room:example.org" request={{ ...REQUEST, number }} />
         </QueryClientProvider>
       );
-      const view = await renderPluginComponent(panel(200), { id: 'pull-requests', plugin });
+      const view = await renderPluginComponent(panel(200), {
+        id: 'pull-requests',
+        plugin,
+        client: emptyMatrixClient,
+      });
       await view.findByText('Add pull request cards');
       await click(view.getByRole('tab', { name: 'Timeline' }));
       await click(await view.findByRole('button', { name: 'View commit abcdef1' }));
@@ -746,7 +776,11 @@ describe('PullRequestPanel', () => {
         </QueryClientProvider>
       );
       // Both pull requests load once, so that showing either again finds its files at once.
-      const view = await renderPluginComponent(panel(201), { id: 'pull-requests', plugin });
+      const view = await renderPluginComponent(panel(201), {
+        id: 'pull-requests',
+        plugin,
+        client: emptyMatrixClient,
+      });
       await view.findByText('Add pull request cards');
       await click(view.getByRole('tab', { name: 'Code' }));
       await view.findByTestId('code-mount');
@@ -1559,11 +1593,6 @@ describe('with the GitHub account connected in MindRoom', () => {
             : respond({ message: 'Bad credentials' }, 401)
         )
       : github(url, init);
-  const type = (field: HTMLElement, value: string) =>
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value);
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
   const saveInMindroom = (mindroom: ReturnType<typeof githubServer>) =>
     mindroom.server.request('/api/github/token', {
       method: 'PUT',
@@ -2328,6 +2357,7 @@ describe('the dense header', () => {
     expect(parts).toEqual([
       'mindroom-ai/mindroom-chat',
       '#200',
+      'No linked threads in your rooms',
       'More actions',
       'Close pull request panel',
     ]);
@@ -2711,14 +2741,24 @@ describe('flat header controls', () => {
     panelControl.close = undefined;
   });
 
-  const showWithFrame = async (request: unknown, frame?: PanelFrame) => {
+  const panelView = (request: unknown) => (
+    <QueryClientProvider client={client}>
+      <PullRequestPanel roomId="!room:example.org" request={request} />
+    </QueryClientProvider>
+  );
+
+  const showWithFrame = async (
+    request: unknown,
+    frame?: PanelFrame,
+    matrix = emptyMatrixClient
+  ) => {
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    return renderPluginComponent(
-      <QueryClientProvider client={client}>
-        <PullRequestPanel roomId="!room:example.org" request={request} />
-      </QueryClientProvider>,
-      { id: 'pull-requests', plugin, frame }
-    );
+    return renderPluginComponent(panelView(request), {
+      id: 'pull-requests',
+      plugin,
+      client: matrix,
+      frame,
+    });
   };
 
   const pillLabels = (container: HTMLElement) =>
@@ -2741,6 +2781,7 @@ describe('flat header controls', () => {
     ).toBe(true);
     expect(view.container.querySelectorAll('.mrpr-bar-end .mrpr-bar-pill-sep')).toHaveLength(1);
     expect(pillLabels(view.container)).toEqual([
+      'No linked threads in your rooms',
       'More actions',
       'Fill the room with Pull request',
       'Fold Pull request to the edge',
@@ -2762,6 +2803,7 @@ describe('flat header controls', () => {
     // On the Code tab, Hide details joins More actions before the separator.
     await click(view.getByRole('tab', { name: 'Code' }));
     expect(pillLabels(view.container)).toEqual([
+      'No linked threads in your rooms',
       'Hide pull request details',
       'More actions',
       'Fill the room with Pull request',
@@ -2772,6 +2814,82 @@ describe('flat header controls', () => {
     expect(
       view.container.querySelector('.mrpr-header')?.classList.contains('mrpr-header-collapsed')
     ).toBe(true);
+  });
+
+  it('keeps the linked threads pop-out and its filter open when the pull request loads', async () => {
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    fetchMock.mockReturnValueOnce(pending);
+    const matrix = testMatrixClient();
+    const room = addTestRoom(matrix, '!room:example.org');
+    for (let index = 1; index <= 7; index++) linkTestThread(room, `$discussion${index}`, 200);
+    const view = await showWithFrame(REQUEST, undefined, matrix);
+    expect(view.getByText('Loading pull request')).toBeTruthy();
+    const label = 'Linked threads (7)';
+    const trigger = view.getByRole('button', { name: label });
+    await click(trigger);
+    const dialog = view.getByRole('dialog', { name: label });
+    const filter = view.getByRole('searchbox', { name: 'Filter 7 threads...' }) as HTMLInputElement;
+    await type(filter, 'diff');
+
+    await act(async () => release(respond(pull())));
+    await view.findByRole('button', { name: 'More actions' });
+    expect(view.getByRole('button', { name: label })).toBe(trigger);
+    expect(view.getByRole('dialog', { name: label })).toBe(dialog);
+    expect(dialog.querySelector('input')).toBe(filter);
+    expect(filter.value).toBe('diff');
+  });
+
+  it('clears the Summary linked-thread filter when switching to a cached pull request', async () => {
+    const next = { ...REQUEST, number: 201 };
+    const matrix = testMatrixClient();
+    const room = addTestRoom(matrix, '!room:example.org');
+    for (const { number } of [REQUEST, next]) {
+      for (let index = 1; index <= 7; index++) linkTestThread(room, `$discussion${index}`, number);
+    }
+    // With both PRs cached, Summary stays mounted while the request changes.
+    const view = await showWithFrame(next, undefined, matrix);
+    await view.findByRole('link', { name: '#201' });
+    view.rerender(panelView(REQUEST));
+    await view.findByRole('link', { name: '#200' });
+    const filter = () =>
+      view.getByRole('searchbox', { name: 'Filter 7 threads...' }) as HTMLInputElement;
+    await type(filter(), 'diff');
+    expect(filter().value).toBe('diff');
+    view.rerender(panelView(next));
+    expect(view.getByRole('link', { name: '#201' })).toBeTruthy();
+    expect(filter().value).toBe('');
+  });
+
+  it('puts the linked thread in Summary and jumps from the collapsed Code bar without remounting Code', async () => {
+    navigate.mockClear();
+    panelControl.close = vi.fn();
+    const matrix = testMatrixClient();
+    const room = addTestRoom(matrix, '!room:example.org');
+    linkTestThread(room, '$discussion', 200);
+    const setLayout = vi.fn();
+    const view = await showWithFrame(
+      REQUEST,
+      { label: 'Pull request', layout: 'filled', setLayout },
+      matrix
+    );
+    await view.findByRole('tab', { name: 'Code' });
+    const summaryRow = view.getByText('Threads').closest('.mrpr-meta-row')!;
+    expect(summaryRow.querySelector('button')?.textContent).toBe('Discuss the diff');
+    await click(view.getByRole('tab', { name: 'Code' }));
+    await click(view.getByRole('button', { name: 'Hide pull request details' }));
+    const code = await view.findByTestId('code-mount');
+    const trigger = view.getByRole('button', { name: 'Linked thread: Discuss the diff' });
+    expect(trigger.closest('.mrpr-bar')).not.toBeNull();
+    expect(trigger.closest('.mrpr-panel-body')).toBeNull();
+    await click(trigger);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(room.roomId, '$discussion');
+    expect(setLayout).toHaveBeenCalledExactlyOnceWith('beside');
+    expect(panelControl.close).not.toHaveBeenCalled();
+    expect(view.getByRole('tab', { name: 'Code' }).getAttribute('aria-selected')).toBe('true');
+    expect(view.getByTestId('code-mount')).toBe(code);
   });
 
   it('marks Fill pressed when filled and returns to beside on click', async () => {
@@ -2812,7 +2930,11 @@ describe('flat header controls', () => {
     ).toBe(false);
     expect(phoneView.queryByRole('button', { name: /Fill the room/ })).toBeNull();
     expect(phoneView.queryByRole('button', { name: /Fold .* to the edge/ })).toBeNull();
-    expect(pillLabels(phoneView.container)).toEqual(['More actions', 'Close pull request panel']);
+    expect(pillLabels(phoneView.container)).toEqual([
+      'No linked threads in your rooms',
+      'More actions',
+      'Close pull request panel',
+    ]);
     expect(phoneView.container.querySelectorAll('.mrpr-bar-pill-sep')).toHaveLength(1);
     phoneView.unmount();
 
@@ -2824,14 +2946,21 @@ describe('flat header controls', () => {
     await foldedView.findByText('Add pull request cards');
     expect(foldedView.queryByRole('button', { name: /Fill the room/ })).toBeNull();
     expect(foldedView.queryByRole('button', { name: /Fold .* to the edge/ })).toBeNull();
-    expect(pillLabels(foldedView.container)).toEqual(['More actions', 'Close pull request panel']);
+    expect(pillLabels(foldedView.container)).toEqual([
+      'No linked threads in your rooms',
+      'More actions',
+      'Close pull request panel',
+    ]);
     foldedView.unmount();
 
     // Without frame controls or Close, no trailing separator appears after More actions.
     panelControl.close = undefined;
     const standaloneView = await showWithFrame(REQUEST, undefined);
     await standaloneView.findByText('Add pull request cards');
-    expect(pillLabels(standaloneView.container)).toEqual(['More actions']);
+    expect(pillLabels(standaloneView.container)).toEqual([
+      'No linked threads in your rooms',
+      'More actions',
+    ]);
     expect(standaloneView.container.querySelector('.mrpr-bar-pill-sep')).toBeNull();
   });
 
@@ -2891,8 +3020,10 @@ describe('flat header controls', () => {
     expect(topBar.compareDocumentPosition(body)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(body.contains(topBar)).toBe(false);
     expect(body.contains(view.container.querySelector('.mrpr-panel-removed'))).toBe(true);
-    expect(view.container.querySelector('.mrpr-bar-pill-sep')).toBeNull();
+    const separator = view.container.querySelector('.mrpr-bar-pill-sep');
+    expect(Boolean(separator)).toBe(Boolean(req));
     expect(pillLabels(view.container)).toEqual([
+      ...(req ? ['No linked threads in your rooms'] : []),
       'Fill the room with Pull request',
       'Fold Pull request to the edge',
       'Close pull request panel',

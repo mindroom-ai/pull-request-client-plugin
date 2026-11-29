@@ -6,7 +6,7 @@
   "license": "MIT",
   "mindroomClientPlugin": {
     "id": "pull-requests",
-    "apiVersion": 71,
+    "apiVersion": 72,
     "entry": "./src/index.tsx"
   },
   "scripts": {

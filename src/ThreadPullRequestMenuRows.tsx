@@ -1,27 +1,7 @@
-// A thread's details, in the hover card of its card in the Compact view and as the first group of
-// its menu: each of its pull requests, also those past the two its card shows, open ones first, then
-// drafts, closed and merged ones, each newest activity first (as GitHub answers), then its worktree.
-// Hover cards draw them as read-only rows, with no control or focus; interactive surfaces pass
-// `onClose`, so each pull request renders as a menu item opening the panel (or GitHub). A pull
-// request asks GitHub through the chips' own queries, so its chip's answer is already there. A pull
-// request on the worktree's branch says so, and the worktree then leaves its branch out. The open
-// thread's pull requests menu draws the same rows, each pull request as one of its items, and so
-// does the hover card of a pull request link in a message, for that pull request.
-import { Fragment, useMemo, type ReactNode } from 'react';
-import {
-  usePluginTranslation,
-  useRoomSidePanel,
-  type MessageLinkHoverCardProps,
-  type ThreadDetailProps,
-} from '@mindroom/client-sdk/core';
+import { useState, type ReactNode } from 'react';
+import { usePluginTranslation, useRoomSidePanel } from '@mindroom/client-sdk/core';
 import { Folder, GitBranch, GitPullRequestArrow } from 'lucide-react';
-import {
-  parsePullRequestUrl,
-  pullRequestUrl,
-  samePullRequest,
-  type PullRequest,
-  type PullRequestRef,
-} from './github';
+import { pullRequestUrl, samePullRequest, type PullRequest, type PullRequestRef } from './github';
 import { middleTruncate } from './middleTruncate';
 import {
   PullRequestDiffStat,
@@ -39,10 +19,9 @@ import {
   usePullRequests,
   type RefetchOptions,
 } from './queries';
-import { useShownPullRequest } from './shownPullRequest';
 import { pluginRootStyle } from './theme';
-import { useThreadPullRequests, type ThreadWorktree } from './threadPullRequests';
-import { RoomGitHub, useGitHubAccess } from './token';
+import type { ThreadWorktree } from './threadPullRequests';
+import { useGitHubAccess } from './token';
 
 /** The most code points a worktree's path shows, shortened in its middle so its leaf stays. */
 const PATH_MAX = 40;
@@ -51,7 +30,7 @@ const PATH_MAX = 40;
 // yet is asked for, so moving the pointer over cards spends none of the hourly limit. A refusal is an
 // answer too: without `retryOnMount` every hover would ask again for a pull request GitHub refused,
 // and the network coming back asks nothing either. (An answer the cache dropped is asked for again.)
-export const ANSWERED_ONLY = {
+const ANSWERED_ONLY = {
   ...NO_FOCUS_REFETCH,
   refetchOnMount: false,
   retryOnMount: false,
@@ -110,51 +89,28 @@ export function orderPullRequests<T>(
     .map((index) => refs[index] as T);
 }
 
-export function ThreadDetails({ room, threadId, onClose }: ThreadDetailProps) {
-  const { pullRequests, worktree } = useThreadPullRequests(room, threadId);
-  // A thread can lose its last link or its worktree while a surface shows it: it then draws none.
-  if (pullRequests.length === 0 && !worktree) return null;
-  return (
-    <RoomGitHub roomId={room.roomId}>
-      {onClose ? (
-        <InteractiveDetails
-          roomId={room.roomId}
-          pullRequests={pullRequests}
-          worktree={worktree}
-          onClose={onClose}
-        />
-      ) : (
-        <Details pullRequests={pullRequests} worktree={worktree} />
-      )}
-    </RoomGitHub>
-  );
-}
-
 /**
  * One pull request row in a menu: opens the room side panel when available (marking the currently
  * shown pull request with `aria-current`), or falls back to an external GitHub link.
  */
-export function PullRequestMenuItem({
+function PullRequestMenuItem({
   pullRequest,
   panel,
   current,
   onClose,
-  className,
   children,
 }: {
   pullRequest: PullRequestRef;
   panel: ReturnType<typeof useRoomSidePanel>;
   current: PullRequestRef | undefined;
   onClose: () => void;
-  className?: string;
   children: ReactNode;
 }) {
-  const classes = className ? `mrpr-thread-menu-item ${className}` : 'mrpr-thread-menu-item';
   if (!panel) {
     return (
       <a
         role="menuitem"
-        className={classes}
+        className="mrpr-thread-menu-item"
         href={pullRequestUrl(pullRequest)}
         target="_blank"
         rel="noreferrer"
@@ -168,7 +124,7 @@ export function PullRequestMenuItem({
     <button
       type="button"
       role="menuitem"
-      className={classes}
+      className="mrpr-thread-menu-item"
       aria-current={current && samePullRequest(current, pullRequest) ? 'true' : undefined}
       onClick={() => {
         onClose();
@@ -180,109 +136,103 @@ export function PullRequestMenuItem({
   );
 }
 
-function InteractiveDetails({
-  roomId,
+/** The menu's PRs scroll independently of its filter and worktree. */
+export function ThreadPullRequestMenuRows({
   pullRequests,
   worktree,
+  panel,
+  current,
   onClose,
 }: {
-  roomId: string;
   pullRequests: readonly PullRequestRef[];
   worktree: ThreadWorktree | undefined;
+  panel: ReturnType<typeof useRoomSidePanel>;
+  current: PullRequestRef | undefined;
   onClose: () => void;
 }) {
-  const panel = useRoomSidePanel('pull-requests', 'pull-request');
-  const shown = useShownPullRequest(roomId);
-  const current = panel?.isOpen ? shown : undefined;
-  return (
-    <Details
-      pullRequests={pullRequests}
-      worktree={worktree}
-      className="mrpr-details-interactive"
-      item={(pullRequest, rows) =>
-        pullRequest === undefined ? (
-          rows
-        ) : (
-          <PullRequestMenuItem
-            pullRequest={pullRequest}
-            panel={panel}
-            current={current}
-            onClose={onClose}
-            className="mrpr-details-menu-item"
-          >
-            {rows}
-          </PullRequestMenuItem>
-        )
-      }
-    />
+  const t = usePluginTranslation('pull-requests');
+  const refetch = useBannerRefetch(false);
+  const answers = usePullRequests(pullRequests, refetch).map(answerOf);
+  const [search, setSearch] = useState('');
+  const [showMerged, setShowMerged] = useState(false);
+  const scaled = pullRequests.length > 6;
+  const filter = scaled ? search.trim().toLowerCase() : '';
+  const ordered = orderPullRequests(
+    pullRequests.map((ref, index) => ({ ref, answer: answers[index] })),
+    answers
   );
-}
-
-/** The hover card of a pull request link: its rows in the banner's menu, read as the menu reads them. */
-export function PullRequestLinkHoverCard({ href, roomId }: MessageLinkHoverCardProps) {
-  const pullRequests = useMemo(() => {
-    const pullRequest = parsePullRequestUrl(new URL(href));
-    return pullRequest ? [pullRequest] : [];
-  }, [href]);
+  const matches = filter
+    ? ordered.filter(({ ref, answer }) =>
+        `${ref.owner}/${ref.repo} #${ref.number} ${answer?.title ?? ''}`
+          .toLowerCase()
+          .includes(filter)
+      )
+    : ordered;
+  const merged = scaled ? matches.filter(({ answer }) => answer?.state === 'merged') : [];
+  const others = merged.length
+    ? matches.filter(({ answer }) => answer?.state !== 'merged')
+    : matches;
+  const expanded = showMerged || Boolean(filter);
+  const displayed = expanded ? matches : others;
+  const rows = (items: typeof matches) =>
+    items.map(({ ref }) => (
+      <PullRequestMenuItem
+        key={pullRequestUrl(ref)}
+        pullRequest={ref}
+        panel={panel}
+        current={current}
+        onClose={onClose}
+      >
+        <PullRequestDetails pullRequest={ref} worktreeBranch={worktree?.branch} refetch={refetch} />
+      </PullRequestMenuItem>
+    ));
+  const placeholder = t('threadPullRequests.filter', { count: pullRequests.length });
   return (
-    <RoomGitHub roomId={roomId}>
-      <Details pullRequests={pullRequests} worktree={undefined} inBanner />
-    </RoomGitHub>
-  );
-}
-
-/**
- * The rows, inside `RoomGitHub`, so the heads are read with the room's access, as each chip reads
- * them. `item` wraps each pull request's and the worktree's rows (`pullRequest` undefined), as the
- * menu's items; `className` joins the root's. `inBanner`, the open thread's menu (and a link's
- * hover card), reads stale
- * answers again (`useBannerRefetch`); elsewhere they are a hover's, `ANSWERED_ONLY`.
- */
-export function Details({
-  pullRequests,
-  worktree,
-  item = (_pullRequest, rows) => rows,
-  className,
-  inBanner = false,
-}: {
-  pullRequests: readonly PullRequestRef[];
-  worktree: ThreadWorktree | undefined;
-  item?: (pullRequest: PullRequestRef | undefined, rows: ReactNode) => ReactNode;
-  className?: string;
-  inBanner?: boolean;
-}) {
-  const bannerRefetch = useBannerRefetch(false);
-  const refetch = inBanner ? bannerRefetch : ANSWERED_ONLY;
-  // The same queries as each pull request's below, so they ask GitHub nothing more.
-  const queries = usePullRequests(pullRequests, refetch);
-  const heads = queries.map((query) => (inBanner ? answerOf(query) : query.data)?.headRef);
-  // A refetch GitHub refused keeps the answer before beside the error: as the banner's button, the
-  // order takes it for no answer; one that failed (no answer, an error of GitHub's) keeps it.
-  const answers = queries.map(answerOf);
-  return (
-    <div
-      className={className ? `mrpr-root mrpr-details ${className}` : 'mrpr-root mrpr-details'}
-      style={pluginRootStyle()}
-    >
-      {orderPullRequests(pullRequests, answers).map((pullRequest) => (
-        <Fragment key={pullRequestUrl(pullRequest)}>
-          {item(
-            pullRequest,
-            <PullRequestDetails
-              pullRequest={pullRequest}
-              worktreeBranch={worktree?.branch}
-              refetch={refetch}
-              inBanner={inBanner}
-            />
-          )}
-        </Fragment>
-      ))}
-      {worktree
-        ? item(
-            undefined,
-            <WorktreeDetails worktree={worktree} showBranch={!heads.includes(worktree.branch)} />
-          )
-        : null}
+    <div className="mrpr-root mrpr-details" style={pluginRootStyle()}>
+      {scaled && (
+        <input
+          type="search"
+          className="mrpr-menu-filter"
+          aria-label={placeholder}
+          placeholder={placeholder}
+          value={search}
+          onChange={(event) => setSearch(event.currentTarget.value)}
+        />
+      )}
+      <div className="mrpr-thread-menu-rows">
+        {rows(others)}
+        {merged.length > 0 && (
+          <>
+            <button
+              type="button"
+              role="menuitem"
+              className="mrpr-button"
+              aria-expanded={expanded}
+              disabled={Boolean(filter)}
+              onClick={() => setShowMerged(!showMerged)}
+            >
+              {t('threadPullRequests.merged', { count: merged.length })}
+            </button>
+            {expanded && rows(merged)}
+          </>
+        )}
+        {!matches.length && filter && (
+          <p className="mrpr-status">{t('threadPullRequests.noMatches')}</p>
+        )}
+      </div>
+      {worktree && (
+        <div
+          role="menuitem"
+          aria-disabled="true"
+          tabIndex={0}
+          className="mrpr-thread-menu-item mrpr-thread-menu-worktree"
+        >
+          <WorktreeDetails
+            worktree={worktree}
+            showBranch={!displayed.some(({ answer }) => answer?.headRef === worktree.branch)}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -291,16 +241,14 @@ function PullRequestDetails({
   pullRequest,
   worktreeBranch,
   refetch,
-  inBanner,
 }: {
   pullRequest: PullRequestRef;
   worktreeBranch: string | undefined;
   refetch: RefetchOptions;
-  inBanner: boolean;
 }) {
   const t = usePluginTranslation('pull-requests');
   // The very ref the chip asks with: the same queries, so a chip that loaded leaves nothing to ask.
-  const { pr, state, checks } = usePullRequestStatus(pullRequest, refetch, inBanner);
+  const { pr, state, checks } = usePullRequestStatus(pullRequest, refetch, true);
   const mark = checks && pullRequestChecksStatePresentation(checks);
   const StateIcon = state?.Icon ?? GitPullRequestArrow;
   return (

@@ -36,6 +36,8 @@ import {
 } from './github';
 import { GitHubErrorState, useErrorTokenReason } from './GitHubErrorState';
 import { PanelControlPill } from './PanelControlPill';
+import { LinkedThreads, PanelLinkedThreadsButton } from './LinkedThreads';
+import { usePullRequestLinkedThreads } from './threadPullRequests';
 import {
   PullRequestActorLabel,
   PullRequestMetaLine,
@@ -182,7 +184,8 @@ function Header({
   actions,
   freshness,
   scrolls,
-  barContainer,
+  barSwapElement,
+  barActionsElement,
   onUseToken,
   onForgetToken,
 }: {
@@ -192,14 +195,14 @@ function Header({
   actions: ReturnType<typeof usePullRequestActions>;
   freshness: ReturnType<typeof baseFreshness>;
   scrolls: boolean;
-  barContainer: HTMLDivElement | null;
+  barSwapElement: HTMLSpanElement | null;
+  barActionsElement: HTMLSpanElement | null;
   onUseToken?: () => void;
   onForgetToken?: () => void;
 }) {
   const t = usePluginTranslation('pull-requests');
   const headerId = useId();
   const headerRef = useRef<HTMLDivElement>(null);
-  const swapRef = useRef<HTMLSpanElement>(null);
   const hideRef = useRef<HTMLButtonElement | null>(null);
   const { control, menu, lines, holds } = useHeaderActions({
     pullRequestRef: ref,
@@ -224,7 +227,7 @@ function Header({
   if (shown.current !== collapsed) {
     const active = document.activeElement;
     swapFocus.current =
-      (swapRef.current?.contains(active) ?? false) ||
+      (barSwapElement?.contains(active) ?? false) ||
       (!scrolls &&
         collapsed &&
         ((headerRef.current?.contains(active) ?? false) ||
@@ -256,10 +259,10 @@ function Header({
       target === 'title' && !collapsed
         ? headerRef.current?.querySelector<HTMLElement>('.mrpr-panel-title')
         : target === 'swap'
-          ? swapRef.current?.querySelector<HTMLElement>('[data-mrpr-swap-focus]')
+          ? barSwapElement?.querySelector<HTMLElement>('[data-mrpr-swap-focus]')
           : null;
     next?.focus({ preventScroll: true });
-  }, [collapsed]);
+  }, [barSwapElement, collapsed]);
   const forkOwner =
     pr.headRepo && pr.headRepo !== pr.baseRepo ? pr.headRepo.split('/')[0] : undefined;
   const showDetails = () => {
@@ -284,87 +287,84 @@ function Header({
       {t('badge.autoMerge', { method: pr.autoMerge.method })}
     </span>
   ) : null;
-  const bar = (
+  const barSwap = collapsed ? (
+    <button
+      type="button"
+      className="mrpr-bar-details"
+      aria-label={t('showDetails', { number: ref.number, title: pr.title })}
+      aria-expanded={scrolls ? undefined : false}
+      aria-controls={scrolls ? undefined : headerId}
+      data-mrpr-swap-focus
+      onClick={showDetails}
+    >
+      {stateIcon}
+      <span className={`mrpr-shrink-0 ${state.toneClassName}`}>#{ref.number}</span>
+      {autoMergeBadge}
+      <span className="mrpr-truncate mrpr-bar-title">{pr.title}</span>
+      {scrolls ? null : <ChevronDown aria-hidden className="mrpr-icon mrpr-shrink-0" />}
+    </button>
+  ) : (
     <>
-      <span ref={swapRef} className="mrpr-bar-swap">
-        {collapsed ? (
-          <button
-            type="button"
-            className="mrpr-bar-details"
-            aria-label={t('showDetails', { number: ref.number, title: pr.title })}
-            aria-expanded={scrolls ? undefined : false}
-            aria-controls={scrolls ? undefined : headerId}
-            data-mrpr-swap-focus
-            onClick={showDetails}
-          >
-            {stateIcon}
-            <span className={`mrpr-shrink-0 ${state.toneClassName}`}>#{ref.number}</span>
-            {autoMergeBadge}
-            <span className="mrpr-truncate mrpr-bar-title">{pr.title}</span>
-            {scrolls ? null : <ChevronDown aria-hidden className="mrpr-icon mrpr-shrink-0" />}
-          </button>
-        ) : (
-          <>
-            {stateIcon}
-            <a
-              className="mrpr-crumb-link mrpr-truncate"
-              href={`https://github.com/${ref.owner}/${ref.repo}`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {ref.owner}/{ref.repo}
-            </a>
-            <a
-              className={`mrpr-crumb-link mrpr-shrink-0 ${state.toneClassName}`}
-              href={pr.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-mrpr-swap-focus
-            >
-              #{ref.number}
-            </a>
-            <span className="mrpr-badges">
-              {state.key === 'open' ? null : (
-                <span className={`mrpr-badge mrpr-badge-state ${state.toneClassName}`}>
-                  {t(`state.${state.key}`)}
-                </span>
-              )}
-              {autoMergeBadge}
-            </span>
-          </>
+      {stateIcon}
+      <a
+        className="mrpr-crumb-link mrpr-truncate"
+        href={`https://github.com/${ref.owner}/${ref.repo}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {ref.owner}/{ref.repo}
+      </a>
+      <a
+        className={`mrpr-crumb-link mrpr-shrink-0 ${state.toneClassName}`}
+        href={pr.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-mrpr-swap-focus
+      >
+        #{ref.number}
+      </a>
+      <span className="mrpr-badges">
+        {state.key === 'open' ? null : (
+          <span className={`mrpr-badge mrpr-badge-state ${state.toneClassName}`}>
+            {t(`state.${state.key}`)}
+          </span>
         )}
+        {autoMergeBadge}
       </span>
-      <PanelControlPill>
-        {!scrolls && !collapsed && !holds ? (
-          <IconTooltip label={t('hideDetails')} align="End">
-            {(triggerRef) => (
-              <PlainIconButton
-                ref={(node: HTMLButtonElement | null) => {
-                  triggerRef(node);
-                  hideRef.current = node;
-                }}
-                size="300"
-                radii="300"
-                variant="Surface"
-                fill="None"
-                className="mrpr-header-more"
-                aria-label={t('hideDetails')}
-                aria-expanded
-                aria-controls={headerId}
-                onClick={hideDetails}
-              >
-                <ChevronUp aria-hidden className="mrpr-button-icon" />
-              </PlainIconButton>
-            )}
-          </IconTooltip>
-        ) : null}
-        {menu}
-      </PanelControlPill>
+    </>
+  );
+  const barActions = (
+    <>
+      {!scrolls && !collapsed && !holds ? (
+        <IconTooltip label={t('hideDetails')} align="End">
+          {(triggerRef) => (
+            <PlainIconButton
+              ref={(node: HTMLButtonElement | null) => {
+                triggerRef(node);
+                hideRef.current = node;
+              }}
+              size="300"
+              radii="300"
+              variant="Surface"
+              fill="None"
+              className="mrpr-header-more"
+              aria-label={t('hideDetails')}
+              aria-expanded
+              aria-controls={headerId}
+              onClick={hideDetails}
+            >
+              <ChevronUp aria-hidden className="mrpr-button-icon" />
+            </PlainIconButton>
+          )}
+        </IconTooltip>
+      ) : null}
+      {menu}
     </>
   );
   return (
     <>
-      {barContainer ? createPortal(bar, barContainer) : null}
+      {barSwapElement && createPortal(barSwap, barSwapElement)}
+      {barActionsElement && createPortal(barActions, barActionsElement)}
       <div
         ref={headerRef}
         id={headerId}
@@ -503,6 +503,11 @@ export default function PullRequestPanel(props: PanelProps) {
 function Panel({ roomId, request }: PanelProps) {
   const t = usePluginTranslation('pull-requests');
   const ref = useMemo(() => readRequest(request), [request]);
+  const pullRequestKey = ref ? pullRequestUrl(ref) : '';
+  const linkedThreads = usePullRequestLinkedThreads(ref, roomId);
+  const threadButton = ref && (
+    <PanelLinkedThreadsButton key={pullRequestKey} threads={linkedThreads} />
+  );
   // The open thread's pull requests menu marks the item of the pull request the panel shows.
   useEffect(() => {
     setShownPullRequest(roomId, ref);
@@ -513,7 +518,6 @@ function Panel({ roomId, request }: PanelProps) {
   const { via, unreadable, key: accessKey } = useGitHubAccess();
   const { server } = useContext(GitHubServerContext);
   const serverOrigin = server?.origin ?? '';
-  const pullRequestKey = ref ? pullRequestUrl(ref) : '';
   const formScope = `${serverOrigin} ${pullRequestKey}`;
   const tokenForm = usePanelTokenForm(formScope);
   // The token form a person opened to use a token instead of MindRoom's connection, which goes
@@ -600,7 +604,8 @@ function Panel({ roomId, request }: PanelProps) {
     setOverriding(false);
     setLatch(undefined);
   };
-  const [barElement, setBarElement] = useState<HTMLDivElement | null>(null);
+  const [barSwapElement, setBarSwapElement] = useState<HTMLSpanElement | null>(null);
+  const [barActionsElement, setBarActionsElement] = useState<HTMLSpanElement | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   // Summary, Timeline, and empty/loading/error views scroll in `.mrpr-panel-body` below
   // `.mrpr-bar`; the Code tab keeps `.mrpr-panel-body` unscrolling and scrolls inside itself.
@@ -632,15 +637,17 @@ function Panel({ roomId, request }: PanelProps) {
       }}
     >
       <PanelTokenFormContext.Provider value={tokenForm.context}>
-        {/* Fallback label/controls (!loaded) and Header's portal (ref && pr && state) are mutually exclusive. */}
-        <div ref={setBarElement} className="mrpr-crumbs mrpr-bar">
-          {!loaded ? (
-            <>
-              {/* The panel's name and controls until a pull request shows. */}
-              <h2 className="mrpr-bar-label mrpr-truncate">{t('panelLabel')}</h2>
-              <PanelControlPill />
-            </>
-          ) : null}
+        <div className="mrpr-crumbs mrpr-bar">
+          {loaded ? (
+            <span ref={setBarSwapElement} className="mrpr-bar-swap" />
+          ) : (
+            <h2 className="mrpr-bar-label mrpr-truncate">{t('panelLabel')}</h2>
+          )}
+          {/* The linked-thread trigger stays mounted while Header fills the loaded-only slots. */}
+          <PanelControlPill>
+            {threadButton}
+            {loaded ? <span ref={setBarActionsElement} style={{ display: 'contents' }} /> : null}
+          </PanelControlPill>
         </div>
         <div ref={bodyRef} className="mrpr-panel-body">
           <RemovedTokenNote className="mrpr-status mrpr-panel-removed" />
@@ -666,7 +673,8 @@ function Panel({ roomId, request }: PanelProps) {
               actions={actions}
               freshness={freshness}
               scrolls={scrolls}
-              barContainer={barElement}
+              barSwapElement={barSwapElement}
+              barActionsElement={barActionsElement}
               // Who the requests go as and what changes that sit in its menu, out of the way.
               onUseToken={
                 via === 'server' && !tokenForm.reason && !overriding
@@ -711,7 +719,13 @@ function Panel({ roomId, request }: PanelProps) {
                 aria-labelledby={`mrpr-tab-${tab}`}
               >
                 {tab === 'summary' ? (
-                  <SummaryTab pullRequest={pr} pullRequestRef={ref} />
+                  <SummaryTab
+                    pullRequest={pr}
+                    pullRequestRef={ref}
+                    linkedThreads={
+                      <LinkedThreads key={pullRequestKey} threads={linkedThreads} fromPanel chips />
+                    }
+                  />
                 ) : tab === 'timeline' ? (
                   <TimelineTab
                     pullRequestRef={ref}

@@ -15,7 +15,12 @@ import {
 import { linkedRoom, type TestLink, type TestWorktree } from './testing/linkedRoom';
 import { githubServer } from './testing/mindroomServer';
 import { ThreadCardPullRequests } from './ThreadCardPullRequests';
-import { ThreadDetails } from './ThreadDetails';
+import {
+  addTestRoom,
+  emptyMatrixClient,
+  linkTestThread,
+  testMatrixClient,
+} from './testing/matrixClient';
 
 const ROOM_ID = '!room:example.org';
 // The thread `linkedRoom` links to unless told otherwise.
@@ -66,8 +71,14 @@ const show = async (
   {
     onParentClick = vi.fn(),
     phone = false,
+    matrix = emptyMatrixClient,
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-  }: { onParentClick?: () => void; phone?: boolean; client?: QueryClient } = {}
+  }: {
+    onParentClick?: () => void;
+    phone?: boolean;
+    matrix?: typeof emptyMatrixClient;
+    client?: QueryClient;
+  } = {}
 ) => {
   const card = (room: Room) => (
     <QueryClientProvider client={client}>
@@ -80,6 +91,7 @@ const show = async (
   const view = await renderPluginComponent(card(room), {
     id: 'pull-requests',
     plugin,
+    client: matrix,
     screenSize: phone ? 'Mobile' : 'Desktop',
   });
   return { ...view, rerenderRoom: (room: Room) => view.rerender(card(room)) };
@@ -105,11 +117,7 @@ const showCardWave = async () => {
   }));
   const room = roomWith(links);
   const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
-  const wave = ({
-    omit,
-    panel,
-    details,
-  }: { omit?: number; panel?: number; details?: string } = {}) => (
+  const wave = ({ omit, panel }: { omit?: number; panel?: number } = {}) => (
     <QueryClientProvider client={client}>
       {links
         .filter(({ number }) => number !== omit)
@@ -117,10 +125,13 @@ const showCardWave = async () => {
           <ThreadCardPullRequests key={thread} room={room} threadId={thread} />
         ))}
       {panel && <PullRequestPanel roomId={ROOM_ID} request={sampleRef(panel)} />}
-      {details && <ThreadDetails room={room} threadId={details} />}
     </QueryClientProvider>
   );
-  const view = await renderPluginComponent(wave(), { id: 'pull-requests', plugin });
+  const view = await renderPluginComponent(wave(), {
+    id: 'pull-requests',
+    plugin,
+    client: emptyMatrixClient,
+  });
   return {
     client,
     view,
@@ -339,7 +350,11 @@ describe('ThreadCardPullRequests', () => {
           ))}
       </QueryClientProvider>
     );
-    const view = await renderPluginComponent(wave(), { id: 'pull-requests', plugin });
+    const view = await renderPluginComponent(wave(), {
+      id: 'pull-requests',
+      plugin,
+      client: emptyMatrixClient,
+    });
     try {
       const rows = [...view.container.querySelectorAll('.mrpr-thread-card-chips')].slice(0, 5);
       await settleOnScreen((target) => rows.includes(target));
@@ -362,7 +377,7 @@ describe('ThreadCardPullRequests', () => {
     }
   });
 
-  const interactiveSurfaces = ['side panel', 'thread actions menu', 'chip hover card'] as const;
+  const interactiveSurfaces = ['side panel', 'chip hover card'] as const;
   it.each(interactiveSurfaces)('does not queue %s reads', async (surface) => {
     const cards = held();
     const mindroom = githubServer(async (url) => {
@@ -381,7 +396,6 @@ describe('ThreadCardPullRequests', () => {
     try {
       await vi.waitFor(() => expect(proxiedSummaries(mindroom)).toEqual([1, 2, 3, 4]));
       if (surface === 'side panel') rerender({ panel: 12 });
-      else if (surface === 'thread actions menu') rerender({ details: '$sample12' });
       else {
         vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query }));
         const chip = view.getByRole('img', { name: 'Pull request mindroom-ai/sample-repo #12' });
@@ -968,6 +982,16 @@ describe('ThreadCardPullRequests', () => {
     );
     page.panel = undefined;
     expect(await hintOf(await show(roomWith([{ number: 1 }])))).toBeNull();
+  });
+
+  it('counts linked rooms in chip hover without fetching thread titles', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query }));
+    const matrix = testMatrixClient();
+    linkTestThread(addTestRoom(matrix, ROOM_ID), THREAD, 1);
+    linkTestThread(addTestRoom(matrix, '!design:example.org'), '$other', 1);
+    const view = await show(roomWith([{ number: 1 }]), { matrix });
+    await act(() => chips(view)[0]!.dispatchEvent(new MouseEvent('mouseenter')));
+    expect(await view.findByText('Linked from 2 threads')).toBeTruthy();
   });
 
   it('has no button, link or tab stop', async () => {

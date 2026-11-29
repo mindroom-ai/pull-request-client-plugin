@@ -5,7 +5,14 @@ import { act } from './testing/act';
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import plugin from './index';
-import { PullRequestCard } from './PullRequestCard';
+import {
+  addTestRoom,
+  emptyMatrixClient,
+  linkTestThread,
+  resolveTestThread,
+  testMatrixClient,
+} from './testing/matrixClient';
+import { PullRequestCard, PullRequestLinkHoverCard } from './PullRequestCard';
 import { githubServer } from './testing/mindroomServer';
 
 // The room has no MindRoom server unless a test gives one: the stand-in client knows no room.
@@ -21,11 +28,21 @@ vi.mock('focus-trap-react', () => ({
 
 const room = vi.hoisted(() => ({
   panel: undefined as { open: ReturnType<typeof vi.fn> } | undefined,
+  shownThread: undefined as string | undefined,
 }));
 vi.mock('@mindroom/client-sdk/core', async (importOriginal) => {
   const core = await importOriginal<typeof import('@mindroom/client-sdk/core')>();
   return { ...core, useRoomSidePanel: () => room.panel };
 });
+
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock('@mindroom/client-sdk/room', async (original) => ({
+  ...(await original<typeof import('@mindroom/client-sdk/room')>()),
+  useThreadTitle: (_room: unknown, id: string) =>
+    id === '$design' ? 'Discuss the change' : id.slice(1),
+  useRoomNavigate: () => ({ navigateRoomThread: navigate }),
+  useShownThread: () => room.shownThread,
+}));
 
 const HREF = 'https://github.com/mindroom-ai/mindroom-chat/pull/200';
 
@@ -61,15 +78,15 @@ const type = (element: HTMLElement, value: string) =>
 
 const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 
-const show = async (close = vi.fn()) => {
+const show = async (close = vi.fn(), matrix = emptyMatrixClient, Card = PullRequestCard) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, retryDelay: 0 } },
   });
   return renderPluginComponent(
     <QueryClientProvider client={client}>
-      <PullRequestCard href={HREF} roomId="!room:example.org" close={close} />
+      <Card href={HREF} roomId="!room:example.org" close={close} />
     </QueryClientProvider>,
-    { id: 'pull-requests', plugin }
+    { id: 'pull-requests', plugin, client: matrix }
   );
 };
 
@@ -77,6 +94,8 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   room.panel = undefined;
+  room.shownThread = undefined;
+  navigate.mockClear();
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -86,6 +105,51 @@ afterEach(() => {
 });
 
 describe('PullRequestCard', () => {
+  it.each([
+    ['tap card', PullRequestCard, 'menuitem'],
+    ['hover card', PullRequestLinkHoverCard, 'button'],
+  ] as const)(
+    '%s opens a linked room thread even when GitHub returns 403',
+    async (_surface, Card, role) => {
+      const matrix = testMatrixClient();
+      const other = addTestRoom(matrix, '!design:example.org');
+      other.name = 'Design';
+      linkTestThread(other, '$design', 200);
+      for (let index = 1; index <= 9; index++) linkTestThread(other, `$Discussion ${index}`, 200);
+      resolveTestThread(other, '$Discussion 9');
+      room.panel = { open: vi.fn() };
+      const close = vi.fn();
+      fetchMock.mockImplementation(async () => respond({}, 403));
+      const view = await show(close, matrix, Card);
+      const linked = view.getByRole(role, { name: 'Discuss the change Design' });
+      expect(view.getByRole(role, { name: 'Resolved (1)' }).getAttribute('aria-expanded')).toBe(
+        'false'
+      );
+      const scroll = linked.closest('.mrpr-linked-scroll')!;
+      for (const action of ['Open in side panel', 'Open on GitHub', 'Copy link']) {
+        expect(scroll.contains(view.getByText(action))).toBe(false);
+      }
+      await view.findByText('GitHub answered with status 403.');
+      await click(linked);
+      expect(navigate).toHaveBeenCalledExactlyOnceWith(other.roomId, '$design');
+      expect(close).toHaveBeenCalledBefore(navigate);
+      expect(room.panel.open).not.toHaveBeenCalled();
+    }
+  );
+
+  it('closes the message-link card without navigating when the current thread is selected', async () => {
+    const matrix = testMatrixClient();
+    const local = addTestRoom(matrix, '!room:example.org');
+    linkTestThread(local, '$discussion', 200);
+    room.shownThread = '$discussion';
+    fetchMock.mockImplementation(async () => respond(pull()));
+    const close = vi.fn();
+    const view = await show(close, matrix);
+    await click(view.getByRole('menuitem', { name: 'discussion Current' }));
+    expect(close).toHaveBeenCalledOnce();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('shows the repository, number, state, title and author', async () => {
     fetchMock.mockImplementation(async () => respond(pull()));
     const view = await show();
@@ -95,6 +159,35 @@ describe('PullRequestCard', () => {
     expect(view.getByText('Open')).toBeTruthy();
     expect(view.getByText('basnijholt')).toBeTruthy();
     expect(view.getByText(/opened 3 days ago/)).toBeTruthy();
+  });
+
+  it('shows checks, change size, files and time in the interactive hover summary', async () => {
+    localStorage.setItem(
+      'mindroom.plugin:%40plugin-tester%3Aexample.org/pull-requests/githubToken',
+      'ghp_test'
+    );
+    fetchMock.mockImplementation(async (url) => {
+      if (url.includes('/check-runs?'))
+        return respond({
+          check_runs: [{ name: 'Build', status: 'completed', conclusion: 'success' }],
+        });
+      if (url.includes('/status?')) return respond({ statuses: [] });
+      return respond(
+        pull({
+          head: { sha: 'abc' },
+          additions: 12,
+          deletions: 3,
+          changed_files: 4,
+          updated_at: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+        })
+      );
+    });
+    const view = await show(vi.fn(), emptyMatrixClient, PullRequestLinkHoverCard);
+    expect(await view.findByText('checks passed')).toBeTruthy();
+    expect(view.getByText('+12')).toBeTruthy();
+    expect(view.getByText('-3')).toBeTruthy();
+    expect(view.getByText('4 files')).toBeTruthy();
+    expect(view.getByText('2 days ago')).toBeTruthy();
   });
 
   it('shows the merged state', async () => {

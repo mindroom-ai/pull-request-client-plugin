@@ -167,7 +167,7 @@ const show = async (pullRequest: PullRequest = pull()) => {
   const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
   return renderPluginComponent(
     <QueryClientProvider client={client}>
-      <SummaryTab pullRequest={pullRequest} pullRequestRef={REF} />
+      <SummaryTab linkedThreads={null} pullRequest={pullRequest} pullRequestRef={REF} />
     </QueryClientProvider>,
     { id: 'pull-requests', plugin }
   );

@@ -5,6 +5,7 @@ import type { MindroomServer } from '@mindroom/client-sdk/server';
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import plugin from './index';
+import { emptyMatrixClient } from './testing/matrixClient';
 import { PullRequestChip } from './PullRequestChip';
 import { HOVER_CARD_DELAY_MS } from './PullRequestHoverCard';
 import { pullRequestKey, STALE_TIME } from './queries';
@@ -76,10 +77,15 @@ const show = async (
   const view = await renderPluginComponent(
     <QueryClientProvider client={client}>
       <GitHubServerContext.Provider value={{ server, pending: false }}>
-        <PullRequestChip pullRequest={REF} showRepository={false} {...props} />
+        <PullRequestChip
+          roomId="!room:example.org"
+          pullRequest={REF}
+          showRepository={false}
+          {...props}
+        />
       </GitHubServerContext.Provider>
     </QueryClientProvider>,
-    { id: 'pull-requests', plugin }
+    { id: 'pull-requests', plugin, client: emptyMatrixClient }
   );
   return { view, client };
 };

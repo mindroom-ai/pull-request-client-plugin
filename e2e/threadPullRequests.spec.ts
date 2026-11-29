@@ -31,8 +31,8 @@ import { touch } from '@mindroom/e2e/touch';
 // a link written or cleared while the room is open shows on its card at once, also after a gap in
 // the room's sync; the room's seven threads leave the SDK's emitters within their listener limit; and
 // a thread's worktree, which MindRoom's `thread-worktree` backend plugin writes, shows as its
-// branch on its card and in the open thread's pull requests menu until it is cleared; a thread's pull requests show as its
-// details in the card's hover card and, on a phone, in the menu a long press opens; and a viewer
+// branch on its card and in the open thread's pull requests menu until it is cleared; a PR in a
+// filled Code panel can jump to a linked thread without closing the panel; and a viewer
 // who can write merges a pull request from the panel's header with two clicks (and is asked before
 // its branch goes), sees GitHub's reason for a refused merge, chooses the merge method that the
 // next pull request and the next page load keep, closes and reopens a pull request, and updates a
@@ -250,6 +250,9 @@ const MENU_ORDER: Pull[] = [
   PULLS.changelog,
   PULLS.rateLimit,
 ];
+
+const ACTIVE_MENU_ORDER = MENU_ORDER.filter((pull) => pull.state !== 'merged');
+const MERGED_COUNT = MENU_ORDER.length - ACTIVE_MENU_ORDER.length;
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 // The last activity, from one moment, so that answers sent apart tie and keep their link order.
@@ -795,7 +798,8 @@ const banner = (page: Page) => page.locator('[data-thread-context-banner]');
 /** The open thread's pull requests button, in its banner, and the menu it opens. */
 const prButton = (page: Page) => banner(page).locator('.mrpr-thread-button');
 const prMenu = (page: Page) => page.getByRole('menu', { name: /^(Pull requests?|Worktree)\b/ });
-const prItems = (page: Page) => prMenu(page).getByRole('menuitem');
+const prItems = (page: Page) =>
+  prMenu(page).getByRole('menuitem').and(page.locator('.mrpr-thread-menu-item'));
 /** Opens the menu of the open thread's pull requests and gives its items. */
 const openPrMenu = async (page: Page) => {
   await prButton(page).click();
@@ -1566,6 +1570,14 @@ test("the open thread's pull requests are one button in its banner, whose menu l
   const items = await openPrMenu(page);
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   await expect(tooltip).toHaveCount(0);
+  await expect(items).toHaveCount(ACTIVE_MENU_ORDER.length + 1);
+  await expectItems(items, ACTIVE_MENU_ORDER);
+  const merged = prMenu(page).getByRole('menuitem', { name: `Merged (${MERGED_COUNT})` });
+  await expect(merged).toHaveAttribute('aria-expanded', 'false');
+  await items.nth(ACTIVE_MENU_ORDER.length - 1).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(merged).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(items).toHaveCount(ALL_PULLS.length + 1);
   await expectItems(items, MENU_ORDER);
   await expect(items.last()).toHaveAttribute('aria-disabled', 'true');
@@ -1609,8 +1621,7 @@ test("the open thread's pull requests are one button in its banner, whose menu l
   await expect(page.locator('html')).toHaveAttribute('data-theme-kind', 'light');
 
   // The arrow keys move between its items; Escape closes it and gives the button the focus.
-  await page.keyboard.press('ArrowDown');
-  await expect(items.nth(0)).toBeFocused();
+  await items.nth(0).focus();
   await page.keyboard.press('ArrowDown');
   await expect(items.nth(1)).toBeFocused();
   // With the pointer on another item, the focused one stands apart by its outline.
@@ -1724,7 +1735,7 @@ test('a menu item keeps the focus when a later answer moves it', async ({ page }
   await openRoom(page);
   await openProgram(page);
   const items = await openPrMenu(page);
-  const waiting = MENU_ORDER.filter((pull) => pull !== avatarCache);
+  const waiting = ACTIVE_MENU_ORDER.filter((pull) => pull !== avatarCache);
   await expectItems(items, [...waiting, avatarCache]);
   await expect(items.nth(waiting.indexOf(exportCsv))).toContainText(exportCsv.title, {
     timeout: 30_000,
@@ -1744,14 +1755,14 @@ test('a menu item keeps the focus when a later answer moves it', async ({ page }
   });
   release();
   await expect(items.nth(audit)).toContainText(avatarCache.title, { timeout: 30_000 });
-  await expectItems(items, MENU_ORDER);
+  await expectItems(items, ACTIVE_MENU_ORDER);
   expect(await page.evaluate(() => (window as unknown as { mrprMoved?: boolean }).mrprMoved)).toBe(
     true
   );
-  await expect(items.nth(MENU_ORDER.indexOf(auditLog))).toBeFocused();
+  await expect(items.nth(ACTIVE_MENU_ORDER.indexOf(auditLog))).toBeFocused();
   // And the arrow keys go on from there.
   await page.keyboard.press('ArrowDown');
-  await expect(items.nth(MENU_ORDER.indexOf(auditLog) + 1)).toBeFocused();
+  await expect(items.nth(ACTIVE_MENU_ORDER.indexOf(auditLog) + 1)).toBeFocused();
   await page.keyboard.press('Escape');
   expect(unanswered).toEqual([]);
   expect(warnings).toEqual([]);
@@ -1777,6 +1788,10 @@ test("on a phone the open thread's pull requests menu fits the window and opens 
     expect(ours.middle).toBeCloseTo(theirs.middle, 1);
     await shot(page, 'phone-menu-button');
     const items = await openPrMenu(page);
+    await expect(items).toHaveCount(ACTIVE_MENU_ORDER.length);
+    await prMenu(page)
+      .getByRole('menuitem', { name: `Merged (${MERGED_COUNT})` })
+      .tap();
     await expect(items).toHaveCount(ALL_PULLS.length);
     await expect(items.nth(0)).toContainText(PULLS.sessionStore.title, { timeout: 30_000 });
     await expectItems(items, MENU_ORDER);
@@ -1837,6 +1852,94 @@ const shotBothThemes = async (page: Page, name: string) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.locator('html')).toHaveAttribute('data-theme-kind', 'light');
 };
+
+test('message PR cards open linked threads by mouse and touch', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(5 * 60_000);
+  const pull = PULLS.sessionStore;
+  const href = `https://github.com/acme/${pull.repo}/pull/${pull.number}`;
+  const target = THREADS.program.topic;
+  await sendRoomMessage(HOMESERVER, agent.accessToken, roomId, {
+    msgtype: 'm.text',
+    body: href,
+    'm.relates_to': { rel_type: 'm.thread', event_id: roots.sessions },
+  });
+  const messageLink = async (at: Page) => {
+    await openRoom(at);
+    await openThread(at, 'sessions');
+    const link = at.getByRole('link', { name: href, exact: true });
+    await expect(link).toBeVisible({ timeout: 30_000 });
+    return link;
+  };
+
+  const unanswered = await stubGitHub(page);
+  await (await messageLink(page)).hover();
+  const hover = page.getByRole('dialog', { name: href });
+  await expect(hover.getByText(pull.title)).toBeVisible();
+  await expect(hover.getByText('Linked threads', { exact: true })).toBeVisible();
+  const hoverThread = hover.getByRole('button', { name: target, exact: true });
+  await expect(hoverThread).toBeVisible();
+  await shotBothThemes(page, 'link-hover-card');
+  await hoverThread.click();
+  await expect(hover).toHaveCount(0);
+  await expect(banner(page)).toContainText('Platform');
+  expect(unanswered).toEqual([]);
+
+  for (const [orientation, viewport] of [
+    ['portrait', PHONE],
+    ['landscape', { width: 667, height: 375 }],
+  ] as const) {
+    const context = await browser.newContext({ baseURL, ...PHONE_CONTEXT, viewport });
+    try {
+      const phone = await context.newPage();
+      const unanswered = await stubGitHub(phone);
+      if (orientation === 'landscape') {
+        // A token form consumes more space, but must not push the linked rows out of reach.
+        await phone.route(
+          (url) => url.hostname === 'api.github.com' && url.pathname === pullPath(pull),
+          (route) =>
+            route.request().method() === 'GET'
+              ? route.fulfill({ status: 404, headers: CORS, json: { message: 'Not Found' } })
+              : route.fallback()
+        );
+      }
+      await (await messageLink(phone)).tap();
+      const tap = phone.getByRole('menu').filter({ hasText: 'Linked threads' });
+      const tapThread = tap.getByRole('menuitem', { name: target, exact: true });
+      if (orientation === 'portrait') {
+        for (const text of [
+          pull.title,
+          'Open in side panel',
+          'Linked threads',
+          'Open on GitHub',
+          'Copy link',
+        ]) {
+          await expect(tap.getByText(text, { exact: true })).toBeInViewport();
+        }
+        await shot(phone, 'phone-link-card');
+      } else {
+        await expect(tap.getByLabel('GitHub token')).toBeVisible();
+        await expect(tapThread).toBeVisible();
+        // A button in a collapsed scrollport can still have a nonzero bounding rectangle.
+        expect(
+          await tapThread.evaluate(
+            (row) =>
+              row.closest('.mrpr-linked-scroll')!.clientHeight >= row.getBoundingClientRect().height
+          )
+        ).toBe(true);
+        await tapThread.tap();
+        await expect(tap).toHaveCount(0);
+        await expect(banner(phone)).toContainText('Platform');
+      }
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }
+});
 
 test("a chip's hover card shows its pull request on a card", async ({ page }) => {
   test.setTimeout(4 * 60_000);
@@ -2018,219 +2121,39 @@ test('on a phone a card shows one chip and the count of the rest', async ({ brow
   }
 });
 
-/** Expects each element of `locator`, one at least, on one line inside `details`: none wraps
- * inside, is cut at its end or reaches past the details' sides. */
-const expectEachOnOneLine = async (locator: Locator, details: Locator) => {
-  await expect(locator.first()).toBeVisible();
-  const bounds = await details.boundingBox();
-  expect(bounds).not.toBeNull();
-  const misfits = await locator.evaluateAll(
-    (elements, { x, width }) =>
-      elements
-        .filter((element) => {
-          const box = element.getBoundingClientRect();
-          return (
-            box.height > 17 ||
-            element.scrollWidth > element.clientWidth ||
-            box.left < x - 0.5 ||
-            box.right > x + width + 0.5
-          );
-        })
-        .map((element) => element.textContent),
-    bounds as { x: number; width: number }
-  );
-  expect(misfits).toEqual([]);
-};
-
-/** Expects `details` to show the pull requests `pulls` in order, each by its title from GitHub. */
-const expectDetailsTitles = async (details: Locator, pulls: Pull[]) => {
-  const blocks = details.locator('.mrpr-details-pull-request');
-  await expect(blocks).toHaveCount(pulls.length);
-  await expect(blocks.locator('.mrpr-details-title')).toHaveText(
-    pulls.map((pull) => pull.title),
-    { timeout: 30_000 }
-  );
-};
-
-test("resting the pointer on a card shows all its pull requests' details", async ({ page }) => {
-  test.setTimeout(4 * 60_000);
-  const { rateLimit } = PULLS;
-  // As the details order them: the closed one, then the merged ones, newest activity first.
-  const shown = [PULLS.ipRateLimit, PULLS.changelog, rateLimit];
-  // The worktree is on the merged rate limit's branch, in a path longer than the card is wide.
-  const path = '/srv/agents/builder/workspace/worktrees/api-rate-limit-per-token';
-  await writeWorktree(roots.release, {
-    path,
-    branch: rateLimit.branch,
-    set_by: agent.userId,
-    set_at: new Date().toISOString(),
-  });
-  try {
-    const unanswered = await stubGitHub(page);
-    const warnings = listenerWarnings(page);
-    await openRoom(page);
-    const details = page.locator('[data-thread-card-details]');
-    const blocks = details.locator('.mrpr-details-pull-request');
-
-    // All three pull requests, also the one the card's chips leave to their count.
-    await card(page, roots.release).hover();
-    await expectDetailsTitles(details, shown);
-    // Each by its repository without the owner, and its state in words.
-    const ours = blocks.nth(shown.indexOf(rateLimit));
-    await expect(ours.locator('.mrpr-details-row')).toHaveText(`api #${rateLimit.number}·Merged`);
-    await expect(blocks.first().getByText('Closed')).toBeVisible();
-    // Its size and age, and the mark of the worktree's branch, on a line that wraps between them.
-    const meta = ours.locator('.mrpr-details-title + .mrpr-meta');
-    await expect(meta).toContainText('+268');
-    await expect(meta).toContainText('9 files');
-    await expect(meta.getByText('this worktree', { exact: true })).toBeVisible();
-    await expect(blocks.nth(shown.indexOf(PULLS.changelog)).getByText('this worktree')).toHaveCount(
-      0
-    );
-    await expectEachOnOneLine(details.locator('.mrpr-meta > *'), details);
-    // Neither the branches nor the author; the worktree leaves out the branch the mark names.
-    await expect(details).not.toContainText('→');
-    await expect(details).not.toContainText('@acme-builder');
-    const worktree = details.locator('.mrpr-details-worktree');
-    await expect(worktree).toHaveText('Worktree/srv/agents/builder/…ate-limit-per-token');
-    // Shortened so it takes one line, whole in its tooltip.
-    await expect(worktree.locator('[title]')).toHaveAttribute('title', path);
-    await expectEachOnOneLine(worktree.locator('[title]'), details);
-    await shot(page, 'details-light', { keepPointer: true });
-
-    await page.mouse.move(0, 0);
-    await expect(details).toHaveCount(0);
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await expect(page.locator('html')).toHaveAttribute('data-theme-kind', 'dark');
-    await card(page, roots.release).hover();
-    await expectDetailsTitles(details, shown);
-    await shot(page, 'details-dark', { keepPointer: true });
-    expect(unanswered).toEqual([]);
-    expect(warnings).toEqual([]);
-  } finally {
-    await writeWorktree(roots.release, {});
-  }
-});
-
-const expectMenuFitsHorizontally = async (menu: Locator) => {
-  const overflow = await menu.evaluate((element) => {
-    const rows = element.firstElementChild as HTMLElement | null;
-    const details = element.querySelector<HTMLElement>('[data-thread-details]');
-    return [element, rows, details].some(
-      (node) => node !== null && node.scrollWidth > node.clientWidth + 1
-    );
-  });
-  expect(overflow).toBe(false);
-};
-
-test('on a phone a long press and the thread options menu open linked pull requests in the panel', async ({
-  browser,
-  baseURL,
-}) => {
-  test.setTimeout(4 * 60_000);
-  // A worktree on a branch none of the pull requests has: it shows its branch itself.
-  await writeWorktree(roots.sessions, {
-    path: 'worktrees/redis-session-expiry',
-    branch: 'redis-session-expiry',
-    set_by: agent.userId,
-    set_at: new Date().toISOString(),
-  });
-  const context = await browser.newContext({ baseURL, ...PHONE_CONTEXT });
-  const page = await context.newPage();
-  try {
-    const unanswered = await stubGitHub(page);
-    const warnings = listenerWarnings(page);
-    await openRoom(page);
-    await touch(card(page, roots.sessions), [
-      { type: 'start' },
-      { type: 'wait', ms: 700 },
-      { type: 'end' },
-    ]);
-    const menu = page.getByRole('menu');
-    const details = menu.locator('[data-thread-details]');
-    await expectDetailsTitles(details, [PULLS.sessionStore, PULLS.tokenEndpoint]);
-    await expect(details.getByText('this worktree')).toHaveCount(0);
-    await expect(details.locator('.mrpr-details-worktree')).toHaveText(
-      'Worktreeredis-session-expiryworktrees/redis-session-expiry'
-    );
-    await expectEachOnOneLine(details.locator('.mrpr-meta > *'), details);
-    await expectMenuFitsHorizontally(menu);
-    const items = details.getByRole('menuitem');
-    await expect(items).toHaveCount(2);
-    await shot(page, 'phone-details-menu', { keepPointer: true });
-    await items.nth(0).tap();
-    await expect(menu).toHaveCount(0);
-    await expect(panel(page).locator('.mrpr-panel-title')).toHaveText(PULLS.sessionStore.title, {
-      timeout: 30_000,
-    });
-    await expect(panel(page).getByText(/^Loading/)).toHaveCount(0);
-    await panel(page).getByRole('button', { name: 'Close pull request panel' }).tap();
-    await expect(panel(page)).toHaveCount(0);
-
-    // In an open thread, Thread options shows the same clickable pull requests.
-    await card(page, roots.sessions).getByText(THREADS.sessions.topic).tap();
-    await expect(banner(page)).toContainText('Move', { timeout: 30_000 });
-    await banner(page).getByRole('button', { name: 'Thread options' }).tap();
-    await expectDetailsTitles(details, [PULLS.sessionStore, PULLS.tokenEndpoint]);
-    await expectMenuFitsHorizontally(menu);
-    await shot(page, 'phone-thread-options-menu', { keepPointer: true });
-    await items.nth(1).tap();
-    await expect(menu).toHaveCount(0);
-    await expect(panel(page).locator('.mrpr-panel-title')).toHaveText(PULLS.tokenEndpoint.title, {
-      timeout: 30_000,
-    });
-    await expect(panel(page).getByText(/^Loading/)).toHaveCount(0);
-    await shot(page, 'phone-thread-options-panel');
-    expect(unanswered).toEqual([]);
-    expect(warnings).toEqual([]);
-  } finally {
-    await context.close();
-    await writeWorktree(roots.sessions, {});
-  }
-});
-
-test('in the desktop thread options menu clicking a linked pull request opens the side panel', async ({
+test('switches from a filled Code panel to another linked thread without closing the PR', async ({
   page,
 }) => {
   test.setTimeout(4 * 60_000);
-  await writeWorktree(roots.sessions, {
-    path: 'worktrees/redis-session-expiry',
-    branch: 'redis-session-expiry',
-    set_by: agent.userId,
-    set_at: new Date().toISOString(),
+  const unanswered = await stubGitHub(page);
+  await openRoom(page);
+  await cardChips(page, roots.sessions, PULLS.sessionStore).click();
+  await expect(panel(page).locator('.mrpr-panel-title')).toHaveText(PULLS.sessionStore.title, {
+    timeout: 30_000,
   });
-  try {
-    const unanswered = await stubGitHub(page);
-    const warnings = listenerWarnings(page);
-    await openRoom(page);
-    await openThread(page, 'sessions');
-    const more = banner(page).getByRole('button', { name: 'Thread options' });
-    const menu = page.getByRole('menu');
-    const details = menu.locator('[data-thread-details]');
-    const items = details.getByRole('menuitem');
-    await more.click();
-    await expectDetailsTitles(details, [PULLS.sessionStore, PULLS.tokenEndpoint]);
-    await expect(items).toHaveCount(2);
-    await expectMenuFitsHorizontally(menu);
-    await items.nth(0).hover();
-    await shot(page, 'desktop-thread-options-menu-hover', { keepPointer: true });
-    await items.nth(0).click();
-    await expect(menu).toHaveCount(0);
-    await expect(more).toBeFocused();
-    await expect(panel(page).locator('.mrpr-panel-title')).toHaveText(PULLS.sessionStore.title, {
-      timeout: 30_000,
-    });
-    await expect(panel(page).getByText(/^Loading/)).toHaveCount(0);
-    await more.click();
-    await expect(items.nth(0)).toHaveAttribute('aria-current', 'true');
-    await expect(items.nth(1)).not.toHaveAttribute('aria-current', 'true');
-    await page.keyboard.press('Escape');
-    await expect(menu).toHaveCount(0);
-    expect(unanswered).toEqual([]);
-    expect(warnings).toEqual([]);
-  } finally {
-    await writeWorktree(roots.sessions, {});
-  }
+  const threads = panel(page).locator('.mrpr-meta-row').filter({ hasText: THREADS.program.topic });
+  await expect(threads.getByRole('button', { name: THREADS.program.topic })).toBeVisible();
+  await panel(page).getByRole('button', { name: 'Fill the room with Pull request' }).click();
+  await panel(page).getByRole('tab', { name: 'Code' }).click();
+  await panel(page).getByRole('button', { name: 'Hide pull request details' }).click();
+  const trigger = panel(page)
+    .locator('.mrpr-bar')
+    .getByRole('button', { name: 'Linked threads (2)' });
+  await trigger.click();
+  const linked = page.getByRole('dialog', { name: 'Linked threads (2)' });
+  await expect(linked.getByText('Current')).toBeVisible();
+  await shotBothThemes(page, 'panel-linked-threads');
+  await linked.getByRole('button', { name: THREADS.program.topic }).click();
+  await expect(linked).toHaveCount(0);
+  await expect(banner(page)).toContainText('Platform');
+  await expect(panel(page).getByRole('tab', { name: 'Code' })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
+  await expect(
+    panel(page).getByRole('button', { name: 'Fill the room with Pull request' })
+  ).toHaveAttribute('aria-pressed', 'false');
+  expect(unanswered).toEqual([]);
 });
 
 type SyncGate = {
