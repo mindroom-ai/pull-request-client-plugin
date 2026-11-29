@@ -1853,6 +1853,94 @@ const shotBothThemes = async (page: Page, name: string) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme-kind', 'light');
 };
 
+test('message PR cards open linked threads by mouse and touch', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(5 * 60_000);
+  const pull = PULLS.sessionStore;
+  const href = `https://github.com/acme/${pull.repo}/pull/${pull.number}`;
+  const target = THREADS.program.topic;
+  await sendRoomMessage(HOMESERVER, agent.accessToken, roomId, {
+    msgtype: 'm.text',
+    body: href,
+    'm.relates_to': { rel_type: 'm.thread', event_id: roots.sessions },
+  });
+  const messageLink = async (at: Page) => {
+    await openRoom(at);
+    await openThread(at, 'sessions');
+    const link = at.getByRole('link', { name: href, exact: true });
+    await expect(link).toBeVisible({ timeout: 30_000 });
+    return link;
+  };
+
+  const unanswered = await stubGitHub(page);
+  await (await messageLink(page)).hover();
+  const hover = page.getByRole('dialog', { name: href });
+  await expect(hover.getByText(pull.title)).toBeVisible();
+  await expect(hover.getByText('Linked threads', { exact: true })).toBeVisible();
+  const hoverThread = hover.getByRole('button', { name: target, exact: true });
+  await expect(hoverThread).toBeVisible();
+  await shotBothThemes(page, 'link-hover-card');
+  await hoverThread.click();
+  await expect(hover).toHaveCount(0);
+  await expect(banner(page)).toContainText('Platform');
+  expect(unanswered).toEqual([]);
+
+  for (const [orientation, viewport] of [
+    ['portrait', PHONE],
+    ['landscape', { width: 667, height: 375 }],
+  ] as const) {
+    const context = await browser.newContext({ baseURL, ...PHONE_CONTEXT, viewport });
+    try {
+      const phone = await context.newPage();
+      const unanswered = await stubGitHub(phone);
+      if (orientation === 'landscape') {
+        // A token form consumes more space, but must not push the linked rows out of reach.
+        await phone.route(
+          (url) => url.hostname === 'api.github.com' && url.pathname === pullPath(pull),
+          (route) =>
+            route.request().method() === 'GET'
+              ? route.fulfill({ status: 404, headers: CORS, json: { message: 'Not Found' } })
+              : route.fallback()
+        );
+      }
+      await (await messageLink(phone)).tap();
+      const tap = phone.getByRole('menu').filter({ hasText: 'Linked threads' });
+      const tapThread = tap.getByRole('menuitem', { name: target, exact: true });
+      if (orientation === 'portrait') {
+        for (const text of [
+          pull.title,
+          'Open in side panel',
+          'Linked threads',
+          'Open on GitHub',
+          'Copy link',
+        ]) {
+          await expect(tap.getByText(text, { exact: true })).toBeInViewport();
+        }
+        await shot(phone, 'phone-link-card');
+      } else {
+        await expect(tap.getByLabel('GitHub token')).toBeVisible();
+        await expect(tapThread).toBeVisible();
+        // A button in a collapsed scrollport can still have a nonzero bounding rectangle.
+        expect(
+          await tapThread.evaluate(
+            (row) =>
+              row.closest('.mrpr-linked-scroll')!.clientHeight >= row.getBoundingClientRect().height
+          )
+        ).toBe(true);
+        await tapThread.tap();
+        await expect(tap).toHaveCount(0);
+        await expect(banner(phone)).toContainText('Platform');
+      }
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test("a chip's hover card shows its pull request on a card", async ({ page }) => {
   test.setTimeout(4 * 60_000);
   const unanswered = await stubGitHub(page);

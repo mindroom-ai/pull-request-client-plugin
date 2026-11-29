@@ -14,27 +14,43 @@
   max-inline-size: calc(100vw - 2rem);
   max-block-size: min(36rem, 70dvh);
   flex-direction: column;
-  /* Fallback for extreme zoom, when even the header and actions alone don't fit. */
+  /* At short heights, scroll the whole card before squeezing the thread rows away. */
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .mrpr-card-shell > :not(.mrpr-card-threads) {
   flex-shrink: 0;
 }
-.mrpr-card-summary,
-.mrpr-card-threads {
+.mrpr-card-summary {
   padding: 0.5rem 0.75rem;
 }
+/* Put the actual list on the card's flex axis. Its height floor then pushes the footer into the
+   outer scroll instead of spilling through shrunken wrappers. */
 .mrpr-card-threads,
 .mrpr-card-threads .mrpr-linked {
-  display: flex;
-  flex-direction: column;
+  display: contents;
 }
-.mrpr-card-threads,
-.mrpr-card-threads .mrpr-linked,
+.mrpr-card-threads > .mrpr-linked-label {
+  flex-shrink: 0;
+  margin: 0.5rem 0.75rem 0;
+}
+.mrpr-card-threads > .mrpr-status {
+  margin: 0.5rem 0.75rem;
+}
+.mrpr-card-threads .mrpr-menu-filter {
+  flex-shrink: 0;
+  inline-size: auto;
+  margin-inline: 1rem;
+}
 .mrpr-card-threads .mrpr-linked-scroll {
-  min-block-size: 0;
   flex: 1 1 auto;
-  overflow-y: auto;
+  /* Leave room for a group heading and a complete row, or two ungrouped rows. */
+  min-block-size: 3.5rem;
+  margin: 0 0.75rem 0.5rem;
+  overscroll-behavior-y: auto;
+}
+.mrpr-card-threads .mrpr-linked-scroll:has(> .mrpr-linked-row:only-child) {
+  min-block-size: min-content;
 }
 .mrpr-card-checks {
   margin-block-start: 0.25rem;
