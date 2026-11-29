@@ -2152,7 +2152,7 @@ button.mrpr-timeline-row:hover .mrpr-timeline-title {
   max-block-size: min(36rem, 70dvh);
   flex-direction: column;
 }
-.mrpr-thread-menu-rows.mrpr-thread-menu-rows {
+.mrpr-thread-menu-rows {
   display: flex;
   box-sizing: border-box;
   min-block-size: 0;

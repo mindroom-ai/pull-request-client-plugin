@@ -136,6 +136,11 @@ vi.mock('focus-trap-react', async () => ({
 }));
 
 const click = (element: HTMLElement) => act(async () => element.click());
+const type = (field: HTMLElement, value: string) =>
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
 
 // Polls as testing-library's findBy queries do: outside React's act environment, so that what the
 // answered requests change renders as it comes.
@@ -1588,11 +1593,6 @@ describe('with the GitHub account connected in MindRoom', () => {
             : respond({ message: 'Bad credentials' }, 401)
         )
       : github(url, init);
-  const type = (field: HTMLElement, value: string) =>
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value);
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
   const saveInMindroom = (mindroom: ReturnType<typeof githubServer>) =>
     mindroom.server.request('/api/github/token', {
       method: 'PUT',
@@ -2741,18 +2741,24 @@ describe('flat header controls', () => {
     panelControl.close = undefined;
   });
 
+  const panelView = (request: unknown) => (
+    <QueryClientProvider client={client}>
+      <PullRequestPanel roomId="!room:example.org" request={request} />
+    </QueryClientProvider>
+  );
+
   const showWithFrame = async (
     request: unknown,
     frame?: PanelFrame,
     matrix = emptyMatrixClient
   ) => {
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    return renderPluginComponent(
-      <QueryClientProvider client={client}>
-        <PullRequestPanel roomId="!room:example.org" request={request} />
-      </QueryClientProvider>,
-      { id: 'pull-requests', plugin, client: matrix, frame }
-    );
+    return renderPluginComponent(panelView(request), {
+      id: 'pull-requests',
+      plugin,
+      client: matrix,
+      frame,
+    });
   };
 
   const pillLabels = (container: HTMLElement) =>
@@ -2826,20 +2832,35 @@ describe('flat header controls', () => {
     await click(trigger);
     const dialog = view.getByRole('dialog', { name: label });
     const filter = view.getByRole('searchbox', { name: 'Filter 7 threads...' }) as HTMLInputElement;
-    await act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
-        filter,
-        'diff'
-      );
-      filter.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await type(filter, 'diff');
 
-    release(respond(pull()));
+    await act(async () => release(respond(pull())));
     await view.findByRole('button', { name: 'More actions' });
     expect(view.getByRole('button', { name: label })).toBe(trigger);
     expect(view.getByRole('dialog', { name: label })).toBe(dialog);
     expect(dialog.querySelector('input')).toBe(filter);
     expect(filter.value).toBe('diff');
+  });
+
+  it('clears the Summary linked-thread filter when switching to a cached pull request', async () => {
+    const next = { ...REQUEST, number: 201 };
+    const matrix = testMatrixClient();
+    const room = addTestRoom(matrix, '!room:example.org');
+    for (const { number } of [REQUEST, next]) {
+      for (let index = 1; index <= 7; index++) linkTestThread(room, `$discussion${index}`, number);
+    }
+    // With both PRs cached, Summary stays mounted while the request changes.
+    const view = await showWithFrame(next, undefined, matrix);
+    await view.findByRole('link', { name: '#201' });
+    view.rerender(panelView(REQUEST));
+    await view.findByRole('link', { name: '#200' });
+    const filter = () =>
+      view.getByRole('searchbox', { name: 'Filter 7 threads...' }) as HTMLInputElement;
+    await type(filter(), 'diff');
+    expect(filter().value).toBe('diff');
+    view.rerender(panelView(next));
+    expect(view.getByRole('link', { name: '#201' })).toBeTruthy();
+    expect(filter().value).toBe('');
   });
 
   it('puts the linked thread in Summary and jumps from the collapsed Code bar without remounting Code', async () => {

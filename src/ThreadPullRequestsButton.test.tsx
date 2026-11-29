@@ -152,18 +152,19 @@ describe('ThreadPullRequestsButton', () => {
 
   it('filters a large list by repository, PR number or title, and folds merged PRs above the fixed worktree', async () => {
     withToken();
+    const worktree = { ...WORKTREE, branch: 'update-navigation' };
     serve({
       1: pull('open'),
       2: pull('open', { draft: true }),
       3: pull('closed'),
-      4: pull('merged', { title: 'Update navigation' }),
+      4: pull('merged', { title: 'Update navigation', head: { ref: worktree.branch } }),
       5: pull('merged'),
       6: pull('merged'),
       7: pull('merged'),
     });
     const { view } = await show(
       Array.from({ length: 7 }, (_, i) => ({ number: i + 1, ...(i === 6 && { repo: 'other' }) })),
-      [WORKTREE]
+      [worktree]
     );
     await openMenu(view);
     const merged = await view.findByRole('menuitem', { name: 'Merged (4)' });
@@ -174,10 +175,14 @@ describe('ThreadPullRequestsButton', () => {
       undefined,
     ]);
     const footer = rows(view).at(-1)!;
-    expect(footer.textContent).toContain('worktrees/redis-sessions');
+    expect(footer.textContent).toContain(worktree.path);
+    // A folded PR cannot show the branch on behalf of the worktree footer.
+    expect(footer.textContent).toContain(worktree.branch);
     expect(footer.closest('.mrpr-thread-menu-rows')).toBeNull();
     await act(() => merged.click());
     expect(rows(view)).toHaveLength(8);
+    expect(footer.textContent).not.toContain(worktree.branch);
+    expect(view.getByText('this worktree')).toBeTruthy();
     await act(() => merged.click());
     const input = view.getByRole('searchbox', { name: 'Filter 7 pull requests...' });
     for (const [search, result] of [
@@ -195,6 +200,7 @@ describe('ThreadPullRequestsButton', () => {
       expect(rows(view)).toHaveLength(2);
       expect(rows(view)[0]?.textContent).toContain(result);
       expect(rows(view)[1]).toBe(footer);
+      expect(footer.textContent?.includes(worktree.branch)).toBe(result !== '#4');
     }
   });
 

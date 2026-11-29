@@ -161,18 +161,20 @@ export function ThreadPullRequestMenuRows({
     pullRequests.map((ref, index) => ({ ref, answer: answers[index] })),
     answers
   );
-  const visible = filter
+  const matches = filter
     ? ordered.filter(({ ref, answer }) =>
         `${ref.owner}/${ref.repo} #${ref.number} ${answer?.title ?? ''}`
           .toLowerCase()
           .includes(filter)
       )
     : ordered;
-  const merged = scaled ? visible.filter(({ answer }) => answer?.state === 'merged') : [];
+  const merged = scaled ? matches.filter(({ answer }) => answer?.state === 'merged') : [];
   const others = merged.length
-    ? visible.filter(({ answer }) => answer?.state !== 'merged')
-    : visible;
-  const rows = (items: typeof visible) =>
+    ? matches.filter(({ answer }) => answer?.state !== 'merged')
+    : matches;
+  const expanded = showMerged || Boolean(filter);
+  const displayed = expanded ? matches : others;
+  const rows = (items: typeof matches) =>
     items.map(({ ref }) => (
       <PullRequestMenuItem
         key={pullRequestUrl(ref)}
@@ -205,16 +207,16 @@ export function ThreadPullRequestMenuRows({
               type="button"
               role="menuitem"
               className="mrpr-button"
-              aria-expanded={showMerged || Boolean(filter)}
+              aria-expanded={expanded}
               disabled={Boolean(filter)}
               onClick={() => setShowMerged(!showMerged)}
             >
               {t('threadPullRequests.merged', { count: merged.length })}
             </button>
-            {(showMerged || filter) && rows(merged)}
+            {expanded && rows(merged)}
           </>
         )}
-        {!visible.length && filter && (
+        {!matches.length && filter && (
           <p className="mrpr-status">{t('threadPullRequests.noMatches')}</p>
         )}
       </div>
@@ -227,7 +229,7 @@ export function ThreadPullRequestMenuRows({
         >
           <WorktreeDetails
             worktree={worktree}
-            showBranch={!answers.some((answer) => answer?.headRef === worktree.branch)}
+            showBranch={!displayed.some(({ answer }) => answer?.headRef === worktree.branch)}
           />
         </div>
       )}

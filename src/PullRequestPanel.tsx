@@ -503,9 +503,10 @@ export default function PullRequestPanel(props: PanelProps) {
 function Panel({ roomId, request }: PanelProps) {
   const t = usePluginTranslation('pull-requests');
   const ref = useMemo(() => readRequest(request), [request]);
+  const pullRequestKey = ref ? pullRequestUrl(ref) : '';
   const linkedThreads = usePullRequestLinkedThreads(ref, roomId);
   const threadButton = ref && (
-    <PanelLinkedThreadsButton key={pullRequestUrl(ref)} threads={linkedThreads} />
+    <PanelLinkedThreadsButton key={pullRequestKey} threads={linkedThreads} />
   );
   // The open thread's pull requests menu marks the item of the pull request the panel shows.
   useEffect(() => {
@@ -517,7 +518,6 @@ function Panel({ roomId, request }: PanelProps) {
   const { via, unreadable, key: accessKey } = useGitHubAccess();
   const { server } = useContext(GitHubServerContext);
   const serverOrigin = server?.origin ?? '';
-  const pullRequestKey = ref ? pullRequestUrl(ref) : '';
   const formScope = `${serverOrigin} ${pullRequestKey}`;
   const tokenForm = usePanelTokenForm(formScope);
   // The token form a person opened to use a token instead of MindRoom's connection, which goes
@@ -722,7 +722,9 @@ function Panel({ roomId, request }: PanelProps) {
                   <SummaryTab
                     pullRequest={pr}
                     pullRequestRef={ref}
-                    linkedThreads={<LinkedThreads threads={linkedThreads} fromPanel chips />}
+                    linkedThreads={
+                      <LinkedThreads key={pullRequestKey} threads={linkedThreads} fromPanel chips />
+                    }
                   />
                 ) : tab === 'timeline' ? (
                   <TimelineTab
