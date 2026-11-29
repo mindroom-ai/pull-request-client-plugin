@@ -5,7 +5,13 @@ import { act } from './testing/act';
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import plugin from './index';
-import { PullRequestCard } from './PullRequestCard';
+import {
+  addTestRoom,
+  emptyMatrixClient,
+  linkTestThread,
+  testMatrixClient,
+} from './testing/matrixClient';
+import { PullRequestCard, PullRequestLinkHoverCard } from './PullRequestCard';
 import { githubServer } from './testing/mindroomServer';
 
 // The room has no MindRoom server unless a test gives one: the stand-in client knows no room.
@@ -26,6 +32,13 @@ vi.mock('@mindroom/client-sdk/core', async (importOriginal) => {
   const core = await importOriginal<typeof import('@mindroom/client-sdk/core')>();
   return { ...core, useRoomSidePanel: () => room.panel };
 });
+
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock('@mindroom/client-sdk/room', async (original) => ({
+  ...(await original<typeof import('@mindroom/client-sdk/room')>()),
+  useThreadTitle: () => 'Discuss the change',
+  useRoomNavigate: () => ({ navigateRoomThread: navigate }),
+}));
 
 const HREF = 'https://github.com/mindroom-ai/mindroom-chat/pull/200';
 
@@ -61,15 +74,15 @@ const type = (element: HTMLElement, value: string) =>
 
 const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 
-const show = async (close = vi.fn()) => {
+const show = async (close = vi.fn(), matrix = emptyMatrixClient, Card = PullRequestCard) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, retryDelay: 0 } },
   });
   return renderPluginComponent(
     <QueryClientProvider client={client}>
-      <PullRequestCard href={HREF} roomId="!room:example.org" close={close} />
+      <Card href={HREF} roomId="!room:example.org" close={close} />
     </QueryClientProvider>,
-    { id: 'pull-requests', plugin }
+    { id: 'pull-requests', plugin, client: matrix }
   );
 };
 
@@ -86,6 +99,34 @@ afterEach(() => {
 });
 
 describe('PullRequestCard', () => {
+  it.each([
+    ['tap card', PullRequestCard],
+    ['hover card', PullRequestLinkHoverCard],
+  ] as const)(
+    '%s opens a linked room thread even when GitHub returns 403',
+    async (_surface, Card) => {
+      const matrix = testMatrixClient();
+      const other = addTestRoom(matrix, '!design:example.org');
+      other.name = 'Design';
+      linkTestThread(other, '$design', 200);
+      room.panel = { open: vi.fn() };
+      const close = vi.fn();
+      navigate.mockClear();
+      fetchMock.mockImplementation(async () => respond({}, 403));
+      const view = await show(close, matrix, Card);
+      const linked = view.getByRole('button', { name: 'Discuss the change Design' });
+      const scroll = linked.closest('.mrpr-linked-scroll')!;
+      for (const action of ['Open in side panel', 'Open on GitHub', 'Copy link']) {
+        expect(scroll.contains(view.getByText(action))).toBe(false);
+      }
+      await view.findByText('GitHub answered with status 403.');
+      await click(linked);
+      expect(navigate).toHaveBeenCalledExactlyOnceWith(other.roomId, '$design');
+      expect(close).toHaveBeenCalledBefore(navigate);
+      expect(room.panel.open).not.toHaveBeenCalled();
+    }
+  );
+
   it('shows the repository, number, state, title and author', async () => {
     fetchMock.mockImplementation(async () => respond(pull()));
     const view = await show();
@@ -95,6 +136,35 @@ describe('PullRequestCard', () => {
     expect(view.getByText('Open')).toBeTruthy();
     expect(view.getByText('basnijholt')).toBeTruthy();
     expect(view.getByText(/opened 3 days ago/)).toBeTruthy();
+  });
+
+  it('shows checks, change size, files and time in the interactive hover summary', async () => {
+    localStorage.setItem(
+      'mindroom.plugin:%40plugin-tester%3Aexample.org/pull-requests/githubToken',
+      'ghp_test'
+    );
+    fetchMock.mockImplementation(async (url) => {
+      if (url.includes('/check-runs?'))
+        return respond({
+          check_runs: [{ name: 'Build', status: 'completed', conclusion: 'success' }],
+        });
+      if (url.includes('/status?')) return respond({ statuses: [] });
+      return respond(
+        pull({
+          head: { sha: 'abc' },
+          additions: 12,
+          deletions: 3,
+          changed_files: 4,
+          updated_at: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+        })
+      );
+    });
+    const view = await show(vi.fn(), emptyMatrixClient, PullRequestLinkHoverCard);
+    expect(await view.findByText('checks passed')).toBeTruthy();
+    expect(view.getByText('+12')).toBeTruthy();
+    expect(view.getByText('-3')).toBeTruthy();
+    expect(view.getByText('4 files')).toBeTruthy();
+    expect(view.getByText('2 days ago')).toBeTruthy();
   });
 
   it('shows the merged state', async () => {

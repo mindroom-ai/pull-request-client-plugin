@@ -145,6 +145,56 @@ describe('ThreadPullRequestsButton', () => {
     expect(shown.textContent).toBe('2');
     expect(shown.getAttribute('aria-haspopup')).toBe('menu');
     expect(shown.getAttribute('aria-expanded')).toBe('false');
+    await openMenu(view);
+    expect(view.queryByRole('searchbox')).toBeNull();
+  });
+
+  it('filters a large list by repository, PR number or title, and folds merged PRs above the fixed worktree', async () => {
+    withToken();
+    serve({
+      1: pull('open'),
+      2: pull('open', { draft: true }),
+      3: pull('closed'),
+      4: pull('merged', { title: 'Update navigation' }),
+      5: pull('merged'),
+      6: pull('merged'),
+      7: pull('merged'),
+    });
+    const { view } = await show(
+      Array.from({ length: 7 }, (_, i) => ({ number: i + 1, ...(i === 6 && { repo: 'other' }) })),
+      [WORKTREE]
+    );
+    await openMenu(view);
+    const merged = await view.findByRole('button', { name: 'Merged (4)' });
+    expect(rows(view).map((row) => row.textContent?.match(/#\d+/)?.[0])).toEqual([
+      '#1',
+      '#2',
+      '#3',
+      undefined,
+    ]);
+    const footer = rows(view).at(-1)!;
+    expect(footer.textContent).toContain('worktrees/redis-sessions');
+    expect(footer.closest('.mrpr-thread-menu-rows')).toBeNull();
+    await act(() => merged.click());
+    expect(rows(view)).toHaveLength(8);
+    await act(() => merged.click());
+    const input = view.getByRole('searchbox', { name: 'Filter 7 pull requests...' });
+    for (const [search, result] of [
+      ['NAVIGATION', '#4'],
+      ['#6', '#6'],
+      ['other', '#7'],
+    ]) {
+      await act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
+          input,
+          search
+        );
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(rows(view)).toHaveLength(2);
+      expect(rows(view)[0]?.textContent).toContain(result);
+      expect(rows(view)[1]).toBe(footer);
+    }
   });
 
   it('names a thread with only a worktree by it, and lists the worktree alone', async () => {

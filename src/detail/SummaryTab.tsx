@@ -13,7 +13,7 @@ import {
 } from 'react';
 import FocusTrap from 'focus-trap-react';
 import type { RectCords } from 'folds';
-import { ArrowDownUp, ChevronRight, ListFilter, Tag, Users } from 'lucide-react';
+import { ArrowDownUp, ChevronRight, ListFilter, MessageSquare, Tag, Users } from 'lucide-react';
 import { usePluginStorage, usePluginTranslation } from '@mindroom/client-sdk/core';
 import { Menu, PopOut } from '@mindroom/client-sdk/ui';
 import type { Paged, PullRequest, PullRequestRef, Review } from '../github';
@@ -104,7 +104,7 @@ function MetaRow({
         {icon}
         {label}
       </span>
-      <span className="mrpr-meta-row-value">{children}</span>
+      <div className="mrpr-meta-row-value">{children}</div>
     </div>
   );
 }
@@ -309,9 +309,11 @@ function FilterMenu({
 export function SummaryTab({
   pullRequest,
   pullRequestRef,
+  linkedThreads,
 }: {
   pullRequest: PullRequest;
   pullRequestRef: PullRequestRef;
+  linkedThreads: ReactNode;
 }) {
   const t = usePluginTranslation('pull-requests');
   const storage = usePluginStorage('pull-requests');
@@ -374,6 +376,12 @@ export function SummaryTab({
             </span>
           </MetaRow>
         ) : null}
+        <MetaRow
+          icon={<MessageSquare aria-hidden className="mrpr-icon" />}
+          label={t('linkedThreads.meta')}
+        >
+          {linkedThreads}
+        </MetaRow>
       </section>
 
       <Section title={t('summary.description')} keepMounted>

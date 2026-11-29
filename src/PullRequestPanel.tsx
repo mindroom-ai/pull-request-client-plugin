@@ -36,6 +36,8 @@ import {
 } from './github';
 import { GitHubErrorState, useErrorTokenReason } from './GitHubErrorState';
 import { PanelControlPill } from './PanelControlPill';
+import { LinkedThreads, PanelLinkedThreadsButton } from './LinkedThreads';
+import { usePullRequestLinkedThreads } from './threadPullRequests';
 import {
   PullRequestActorLabel,
   PullRequestMetaLine,
@@ -183,6 +185,7 @@ function Header({
   freshness,
   scrolls,
   barContainer,
+  threadButton,
   onUseToken,
   onForgetToken,
 }: {
@@ -193,6 +196,7 @@ function Header({
   freshness: ReturnType<typeof baseFreshness>;
   scrolls: boolean;
   barContainer: HTMLDivElement | null;
+  threadButton: ReactNode;
   onUseToken?: () => void;
   onForgetToken?: () => void;
 }) {
@@ -335,6 +339,7 @@ function Header({
         )}
       </span>
       <PanelControlPill>
+        {threadButton}
         {!scrolls && !collapsed && !holds ? (
           <IconTooltip label={t('hideDetails')} align="End">
             {(triggerRef) => (
@@ -503,6 +508,10 @@ export default function PullRequestPanel(props: PanelProps) {
 function Panel({ roomId, request }: PanelProps) {
   const t = usePluginTranslation('pull-requests');
   const ref = useMemo(() => readRequest(request), [request]);
+  const linkedThreads = usePullRequestLinkedThreads(ref, roomId);
+  const threadButton = ref && (
+    <PanelLinkedThreadsButton key={pullRequestUrl(ref)} threads={linkedThreads} />
+  );
   // The open thread's pull requests menu marks the item of the pull request the panel shows.
   useEffect(() => {
     setShownPullRequest(roomId, ref);
@@ -638,7 +647,7 @@ function Panel({ roomId, request }: PanelProps) {
             <>
               {/* The panel's name and controls until a pull request shows. */}
               <h2 className="mrpr-bar-label mrpr-truncate">{t('panelLabel')}</h2>
-              <PanelControlPill />
+              <PanelControlPill>{threadButton}</PanelControlPill>
             </>
           ) : null}
         </div>
@@ -667,6 +676,7 @@ function Panel({ roomId, request }: PanelProps) {
               freshness={freshness}
               scrolls={scrolls}
               barContainer={barElement}
+              threadButton={threadButton}
               // Who the requests go as and what changes that sit in its menu, out of the way.
               onUseToken={
                 via === 'server' && !tokenForm.reason && !overriding
@@ -711,7 +721,11 @@ function Panel({ roomId, request }: PanelProps) {
                 aria-labelledby={`mrpr-tab-${tab}`}
               >
                 {tab === 'summary' ? (
-                  <SummaryTab pullRequest={pr} pullRequestRef={ref} />
+                  <SummaryTab
+                    pullRequest={pr}
+                    pullRequestRef={ref}
+                    linkedThreads={<LinkedThreads threads={linkedThreads} fromPanel chips />}
+                  />
                 ) : tab === 'timeline' ? (
                   <TimelineTab
                     pullRequestRef={ref}

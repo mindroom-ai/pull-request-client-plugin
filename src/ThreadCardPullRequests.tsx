@@ -17,7 +17,7 @@ import { pullRequestUrl, type PullRequestRef } from './github';
 import { PullRequestChip, useSettledVisibility } from './PullRequestChip';
 import { answerOf, cardRefetch, usePullRequests } from './queries';
 import { pluginRootStyle } from './theme';
-import { orderPullRequests } from './ThreadDetails';
+import { orderPullRequests } from './ThreadPullRequestMenuRows';
 import { useThreadPullRequests } from './threadPullRequests';
 import { RoomGitHub, useGitHubAccess } from './token';
 
@@ -110,6 +110,7 @@ function CardChips({
         >
           <PullRequestChip
             pullRequest={pullRequest}
+            roomId={room.roomId}
             showRepository={showRepository}
             opensPanel={Boolean(panel)}
           />

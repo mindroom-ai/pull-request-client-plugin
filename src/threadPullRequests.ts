@@ -3,8 +3,17 @@
 // too the worktree a thread's agent works in, which the `thread-worktree` backend plugin records:
 // one state event per thread, empty while it has none.
 
-import { useCallback, useSyncExternalStore } from 'react';
-import { RoomStateEvent, type Room } from 'matrix-js-sdk';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useMatrixClient } from '@mindroom/client-sdk/matrix';
+import { getResolvedThreadIds, useShownThread } from '@mindroom/client-sdk/room';
+import {
+  ClientEvent,
+  RoomEvent,
+  RoomStateEvent,
+  type MatrixClient,
+  type MatrixEvent,
+  type Room,
+} from 'matrix-js-sdk';
 import { parsePullRequestUrl, type PullRequestRef } from './github';
 
 export const THREAD_PULL_REQUEST_EVENT_TYPE = 'com.mindroom.thread.pull_request';
@@ -36,7 +45,7 @@ export type RoomPullRequests = {
 
 const NO_PULL_REQUESTS: readonly PullRequestRef[] = [];
 
-const keyOf = (ref: PullRequestRef) => `${ref.owner}/${ref.repo}#${ref.number}`;
+const keyOf = (ref: PullRequestRef) => `${ref.owner}/${ref.repo}#${ref.number}`.toLowerCase();
 
 /** The link one state event records, or undefined for an unlinked or malformed event. */
 export function parseThreadPullRequestLink(
@@ -176,12 +185,6 @@ function snapshotOf(room: Room): RoomPullRequests {
   return pullRequests;
 }
 
-/** Whether a thread of the room has a linked pull request or a worktree to show. */
-export function threadHasDetails(room: Room, threadId: string): boolean {
-  const { byThread, worktrees } = snapshotOf(room);
-  return byThread.has(threadId) || worktrees.has(threadId);
-}
-
 /** The subscription only tells React to read again; the read checks the room's state itself. */
 function subscribeTo(room: Room, notify: () => void): () => void {
   const store = storeOf(room);
@@ -251,4 +254,115 @@ export function useThreadPullRequests(
   }
   const pullRequests = byThread.get(threadId) ?? NO_PULL_REQUESTS;
   return { pullRequests, repositories, worktree: worktrees.get(threadId), showWorktreeRepository };
+}
+
+type LinkedThread = Omit<ThreadPullRequestLink, 'pullRequest'> & {
+  room: Room;
+  roomId: string;
+  resolved: boolean;
+};
+
+export type PullRequestLinkedThread = LinkedThread & { isCurrentRoom: boolean };
+
+function readLinkedThreads(client: MatrixClient) {
+  const index = new Map<string, LinkedThread[]>();
+  for (const room of client.getRooms()) {
+    if (room.getMyMembership() !== 'join') continue;
+    const events = room.currentState.getStateEvents(THREAD_PULL_REQUEST_EVENT_TYPE);
+    let resolved: ReadonlySet<string> | undefined;
+    for (const event of events) {
+      const link = parseThreadPullRequestLink(event.getStateKey() ?? '', event.getContent());
+      if (!link) continue;
+      const { pullRequest, threadId, setAt } = link;
+      const key = keyOf(pullRequest);
+      const entry = {
+        room,
+        roomId: room.roomId,
+        threadId,
+        setAt,
+        resolved: (resolved ??= getResolvedThreadIds(room)).has(threadId),
+      };
+      const entries = index.get(key);
+      if (entries) entries.push(entry);
+      else index.set(key, [entry]);
+    }
+  }
+  return index;
+}
+
+// The client re-emits these events from its rooms, so all surfaces share just one subscription.
+function linkedThreadStore(client: MatrixClient) {
+  let snapshot: ReturnType<typeof readLinkedThreads> | undefined;
+  const listeners = new Set<() => void>();
+  const invalidate = () => {
+    snapshot = undefined;
+    listeners.forEach((listener) => listener());
+  };
+  const onState = (event: MatrixEvent) => {
+    if (linkedThreadStateEvents.has(event.getType())) invalidate();
+  };
+  return {
+    getSnapshot: () => (snapshot ??= readLinkedThreads(client)),
+    subscribe(notify: () => void) {
+      if (!listeners.size) {
+        // Catch state changes between the initial render and subscription, including redactions.
+        snapshot = undefined;
+        client.on(RoomStateEvent.Events, onState);
+        client.on(ClientEvent.Room, invalidate);
+        client.on(RoomEvent.MyMembership, invalidate);
+        client.on(RoomEvent.Name, invalidate);
+      }
+      listeners.add(notify);
+      return () => {
+        listeners.delete(notify);
+        if (listeners.size) return;
+        client.off(RoomStateEvent.Events, onState);
+        client.off(ClientEvent.Room, invalidate);
+        client.off(RoomEvent.MyMembership, invalidate);
+        client.off(RoomEvent.Name, invalidate);
+        snapshot = undefined;
+      };
+    },
+  };
+}
+
+const linkedThreadStateEvents = new Set([
+  THREAD_PULL_REQUEST_EVENT_TYPE,
+  'com.mindroom.thread.tags',
+  'm.room.pinned_events',
+]);
+const linkedThreadStores = new WeakMap<MatrixClient, ReturnType<typeof linkedThreadStore>>();
+const noLinks: readonly PullRequestLinkedThread[] = [];
+const emptyLinkedThreadStore = { getSnapshot: () => undefined, subscribe: () => () => {} };
+
+/** The joined rooms' Matrix links to this PR, independent of any GitHub request. */
+export function usePullRequestLinkedThreads(
+  pullRequest: PullRequestRef | undefined,
+  currentRoomId: string
+): readonly PullRequestLinkedThread[] {
+  const client = useMatrixClient();
+  const shownThreadId = useShownThread();
+  const key = pullRequest && keyOf(pullRequest);
+  let store = linkedThreadStores.get(client);
+  if (key && !store) {
+    store = linkedThreadStore(client);
+    linkedThreadStores.set(client, store);
+  }
+  const { subscribe, getSnapshot } = (key && store) || emptyLinkedThreadStore;
+  const index = useSyncExternalStore(subscribe, getSnapshot);
+  return useMemo(() => {
+    const links = key ? index?.get(key) : undefined;
+    if (!links) return noLinks;
+    const rank = ({ isCurrentRoom, threadId, resolved }: PullRequestLinkedThread) =>
+      isCurrentRoom && threadId === shownThreadId ? 0 : resolved ? 3 : isCurrentRoom ? 1 : 2;
+    return links
+      .map((entry) => ({ ...entry, isCurrentRoom: entry.roomId === currentRoomId }))
+      .sort(
+        (a, b) =>
+          rank(a) - rank(b) ||
+          b.setAt.localeCompare(a.setAt) ||
+          a.roomId.localeCompare(b.roomId) ||
+          a.threadId.localeCompare(b.threadId)
+      );
+  }, [index, key, currentRoomId, shownThreadId]);
 }

@@ -11,7 +11,13 @@
   box-sizing: border-box;
   inline-size: 20rem;
   max-inline-size: calc(100vw - 2rem);
-  padding: 0.75rem;
+}
+.mrpr-card-summary,
+.mrpr-card-threads {
+  padding: 0.5rem 0.75rem;
+}
+.mrpr-card-checks {
+  margin-block-start: 0.25rem;
 }
 
 .mrpr-meta {
@@ -177,7 +183,7 @@
   font-size: 0.75rem;
   cursor: pointer;
 }
-.mrpr-button:hover:not([aria-disabled='true']) {
+.mrpr-button:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--pr-hover);
 }
 
@@ -2103,7 +2109,7 @@ button.mrpr-timeline-row:hover .mrpr-timeline-title {
 }
 
 /* Its menu: the details rows, each pull request an item, scrolling inside the menu when they
-   outgrow 70% of the window's height. */
+   outgrow 70% of the window's height; the filter and worktree stay outside that list. */
 .mrpr-thread-menu.mrpr-thread-menu {
   display: flex;
   inline-size: min(22rem, calc(100vw - 1rem));
@@ -2111,8 +2117,10 @@ button.mrpr-timeline-row:hover .mrpr-timeline-title {
   flex-direction: column;
 }
 .mrpr-thread-menu-rows.mrpr-thread-menu-rows {
+  display: flex;
   box-sizing: border-box;
   min-block-size: 0;
+  flex-direction: column;
   gap: 0.125rem;
   padding: 0.25rem;
   overflow-y: auto;
@@ -2123,6 +2131,7 @@ button.mrpr-timeline-row:hover .mrpr-timeline-title {
   inline-size: 100%;
   padding-block: 0.5rem;
   padding-inline: 0.625rem;
+  flex-shrink: 0;
   border: 1px solid transparent;
   border-radius: 0.375rem;
   background: transparent;
@@ -2177,7 +2186,6 @@ a.mrpr-thread-menu-item:is(:hover, :focus-visible, :active) .mrpr-details-title 
 }
 /* The worktree, under a line, as in the details. */
 .mrpr-thread-menu-worktree.mrpr-thread-menu-worktree {
-  margin-block-start: 0.25rem;
   border-block-start-color: var(--pr-border);
   border-radius: 0;
 }
@@ -2345,7 +2353,7 @@ button.mrpr-thread-menu-item[aria-current='true'] {
 .mrpr-details {
   display: flex;
   flex-direction: column;
-  gap: 0.625rem;
+  min-block-size: 0;
   --mrpr-details-tone: 45%;
   color: color-mix(in srgb, var(--pr-fg) 84%, var(--pr-surface));
   font-size: 0.75rem;
@@ -2357,27 +2365,6 @@ button.mrpr-thread-menu-item[aria-current='true'] {
   flex-direction: column;
   gap: 0.1875rem;
   min-inline-size: 0;
-}
-.mrpr-details-pull-request + .mrpr-details-pull-request,
-.mrpr-details-pull-request + .mrpr-details-worktree {
-  padding-block-start: 0.625rem;
-  border-block-start: 1px solid var(--pr-border);
-}
-/* Interactive thread details inside ThreadActionsMenu: pull requests reuse .mrpr-thread-menu-item,
-   inset to align with MenuEntry while their text lines up with the surrounding menu groups. */
-.mrpr-details-interactive {
-  gap: 0.25rem;
-}
-.mrpr-details-menu-item {
-  margin-inline: -0.5rem;
-  inline-size: calc(100% + 1rem);
-  padding-block: 0.375rem;
-  padding-inline: 0.5rem;
-}
-.mrpr-details-menu-item + .mrpr-details-worktree {
-  margin-block-start: 0.375rem;
-  padding-block-start: 0.625rem;
-  border-block-start: 1px solid var(--pr-border);
 }
 /* A pull request's lines wrap between their parts, never inside one. */
 .mrpr-details .mrpr-meta {
@@ -2988,4 +2975,100 @@ button.mrpr-thread-menu-item[aria-current='true'] {
   .mrpr-dist-kind-seg {
     transition: none;
   }
+}
+
+/* The shared linked-thread list and large thread header menus use the same compact search. */
+.mrpr-menu-filter {
+  box-sizing: border-box;
+  inline-size: calc(100% - 0.5rem);
+  min-inline-size: 0;
+  margin: 0.25rem;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--pr-border);
+  border-radius: 0.375rem;
+  background: var(--pr-surface-subtle);
+  color: var(--pr-fg);
+  font: inherit;
+  font-size: 0.75rem;
+}
+.mrpr-menu-filter::placeholder {
+  color: var(--pr-muted);
+  opacity: 1;
+}
+.mrpr-linked {
+  inline-size: 100%;
+}
+.mrpr-linked-menu.mrpr-linked-menu {
+  inline-size: min(21rem, calc(100vw - 1rem));
+  padding: 0.25rem;
+}
+.mrpr-linked-scroll {
+  max-block-size: 13rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.125rem;
+}
+.mrpr-linked-label {
+  display: block;
+  margin: 0;
+  padding: 0.25rem;
+  color: var(--pr-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.mrpr-linked-group:not(:has(.mrpr-linked-row)),
+.mrpr-linked-scroll:has(.mrpr-linked-row) .mrpr-linked-no-matches {
+  display: none;
+}
+.mrpr-linked-row.mrpr-linked-row {
+  display: flex;
+  inline-size: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.375rem;
+  border-color: transparent;
+  text-align: start;
+}
+.mrpr-linked-row:disabled,
+.mrpr-linked-trigger[aria-disabled='true'] {
+  color: var(--pr-muted);
+  cursor: default;
+}
+.mrpr-linked-badge {
+  max-inline-size: 7rem;
+  flex-shrink: 0;
+  padding-inline: 0.375rem;
+  border: 1px solid var(--pr-border);
+  border-radius: 0.375rem;
+  background: var(--pr-surface-subtle);
+  color: var(--pr-muted);
+  font-size: 0.6875rem;
+}
+.mrpr-thread-menu-rows > .mrpr-button {
+  align-self: flex-start;
+}
+.mrpr-linked-resolved {
+  margin-block-start: 0.25rem;
+}
+.mrpr-linked-chips :where(.mrpr-linked-scroll, .mrpr-linked-group, .mrpr-linked-resolved) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+.mrpr-linked-chips :is(.mrpr-linked-label, .mrpr-linked-group, .mrpr-linked-resolved) {
+  flex-basis: 100%;
+}
+.mrpr-linked-chips .mrpr-button {
+  border-radius: 9999px;
+}
+.mrpr-linked-chips .mrpr-linked-row {
+  inline-size: auto;
+  max-inline-size: 100%;
+  border-color: var(--pr-border);
+}
+.mrpr-linked-trigger {
+  gap: 0.25rem;
+  padding-inline: 0.375rem;
+  font-size: 0.6875rem;
 }

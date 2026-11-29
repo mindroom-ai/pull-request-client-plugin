@@ -15,6 +15,7 @@ export type PullRequestStatus = {
   checks: Exclude<ChecksState, 'none'> | undefined;
   /** Why GitHub refused the pull request, or null. */
   error: Error | null;
+  retry: () => void;
   /** The checks themselves while they are asked for; undefined for a closed pull request, or
    * without a token. */
   checkList: { items: PullRequestCheck[] | undefined; failed: boolean } | undefined;
@@ -41,6 +42,7 @@ export function usePullRequestStatus(
     state: pr && resolvePullRequestState(pr),
     checks: checksMark === 'none' ? undefined : checksMark,
     error: query.error,
+    retry: query.refetch,
     checkList: withChecks ? { items: checks.data?.items, failed: checks.isError } : undefined,
   };
 }

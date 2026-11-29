@@ -14,6 +14,13 @@ describe('plugin', () => {
     expect(request).toEqual({ owner: 'mindroom-ai', repo: 'mindroom-chat', number: 490 });
   });
 
+  it('keeps only the header menu and card chips on threads, and enables interactive link hover', () => {
+    expect(plugin.threadDetails).toBeUndefined();
+    expect(plugin.threadCardBadges).toHaveLength(1);
+    expect(plugin.threadHeaderSlot).toHaveLength(1);
+    expect(plugin.messageLinks?.[0]?.hoverCardInteractive).toBe(true);
+  });
+
   it('hides the pull-request side panel from the room header and room menu', () => {
     expect(plugin.sidePanels?.[0]).toMatchObject({ id: 'pull-request', placement: 'none' });
   });

@@ -28,6 +28,7 @@ import { useReviews } from './queries';
 import { rootFontSize } from './rootFontSize';
 import { pluginRootStyle } from './theme';
 import { useGitHubAccess } from './token';
+import { usePullRequestLinkedThreads } from './threadPullRequests';
 
 /** How long a mouse rests on a chip before its card opens. */
 export const HOVER_CARD_DELAY_MS = 150;
@@ -137,6 +138,7 @@ export function PullRequestHoverCard({
   id,
   anchor,
   pullRequest,
+  roomId,
   pr,
   error,
   checks,
@@ -145,6 +147,7 @@ export function PullRequestHoverCard({
   id: string;
   anchor: HTMLElement;
   pullRequest: PullRequestRef;
+  roomId: string;
   /** The chip's pull request, undefined until GitHub sent it. */
   pr: PullRequest | undefined;
   /** Why GitHub sent no pull request, if it refused. */
@@ -157,6 +160,7 @@ export function PullRequestHoverCard({
   const t = usePluginTranslation('pull-requests');
   const [card, setCard] = useState<HTMLDivElement | null>(null);
   usePlacement(anchor, card);
+  const count = usePullRequestLinkedThreads(pullRequest, roomId).length;
   const state = pr && resolvePullRequestState(pr);
   return (
     <Portal container={useTooltipContainer()}>
@@ -192,6 +196,11 @@ export function PullRequestHoverCard({
           <ErrorLine error={error} />
         ) : (
           <p className="mrpr-status">{t('loading')}</p>
+        )}
+        {count > 0 && (
+          <p className="mrpr-hover-hint mrpr-truncate">
+            {t('linkedThreads.linkedFrom', { count })}
+          </p>
         )}
         {opensPanel ? <p className="mrpr-hover-hint">{t('hoverCard.openInPanel')}</p> : null}
       </div>
