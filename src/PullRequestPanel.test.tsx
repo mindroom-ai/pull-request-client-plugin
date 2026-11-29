@@ -2810,6 +2810,38 @@ describe('flat header controls', () => {
     ).toBe(true);
   });
 
+  it('keeps the linked threads pop-out and its filter open when the pull request loads', async () => {
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    fetchMock.mockReturnValueOnce(pending);
+    const matrix = testMatrixClient();
+    const room = addTestRoom(matrix, '!room:example.org');
+    for (let index = 1; index <= 7; index++) linkTestThread(room, `$discussion${index}`, 200);
+    const view = await showWithFrame(REQUEST, undefined, matrix);
+    expect(view.getByText('Loading pull request')).toBeTruthy();
+    const label = 'Linked threads (7)';
+    const trigger = view.getByRole('button', { name: label });
+    await click(trigger);
+    const dialog = view.getByRole('dialog', { name: label });
+    const filter = view.getByRole('searchbox', { name: 'Filter 7 threads...' }) as HTMLInputElement;
+    await act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
+        filter,
+        'diff'
+      );
+      filter.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    release(respond(pull()));
+    await view.findByRole('button', { name: 'More actions' });
+    expect(view.getByRole('button', { name: label })).toBe(trigger);
+    expect(view.getByRole('dialog', { name: label })).toBe(dialog);
+    expect(dialog.querySelector('input')).toBe(filter);
+    expect(filter.value).toBe('diff');
+  });
+
   it('puts the linked thread in Summary and jumps from the collapsed Code bar without remounting Code', async () => {
     navigate.mockClear();
     panelControl.close = vi.fn();

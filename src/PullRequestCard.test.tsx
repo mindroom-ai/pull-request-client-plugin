@@ -28,6 +28,7 @@ vi.mock('focus-trap-react', () => ({
 
 const room = vi.hoisted(() => ({
   panel: undefined as { open: ReturnType<typeof vi.fn> } | undefined,
+  shownThread: undefined as string | undefined,
 }));
 vi.mock('@mindroom/client-sdk/core', async (importOriginal) => {
   const core = await importOriginal<typeof import('@mindroom/client-sdk/core')>();
@@ -40,6 +41,7 @@ vi.mock('@mindroom/client-sdk/room', async (original) => ({
   useThreadTitle: (_room: unknown, id: string) =>
     id === '$design' ? 'Discuss the change' : id.slice(1),
   useRoomNavigate: () => ({ navigateRoomThread: navigate }),
+  useShownThread: () => room.shownThread,
 }));
 
 const HREF = 'https://github.com/mindroom-ai/mindroom-chat/pull/200';
@@ -92,6 +94,8 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   room.panel = undefined;
+  room.shownThread = undefined;
+  navigate.mockClear();
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -115,7 +119,6 @@ describe('PullRequestCard', () => {
       resolveTestThread(other, '$Discussion 9');
       room.panel = { open: vi.fn() };
       const close = vi.fn();
-      navigate.mockClear();
       fetchMock.mockImplementation(async () => respond({}, 403));
       const view = await show(close, matrix, Card);
       const linked = view.getByRole(role, { name: 'Discuss the change Design' });
@@ -133,6 +136,19 @@ describe('PullRequestCard', () => {
       expect(room.panel.open).not.toHaveBeenCalled();
     }
   );
+
+  it('closes the message-link card without navigating when the current thread is selected', async () => {
+    const matrix = testMatrixClient();
+    const local = addTestRoom(matrix, '!room:example.org');
+    linkTestThread(local, '$discussion', 200);
+    room.shownThread = '$discussion';
+    fetchMock.mockImplementation(async () => respond(pull()));
+    const close = vi.fn();
+    const view = await show(close, matrix);
+    await click(view.getByRole('menuitem', { name: 'discussion Current' }));
+    expect(close).toHaveBeenCalledOnce();
+    expect(navigate).not.toHaveBeenCalled();
+  });
 
   it('shows the repository, number, state, title and author', async () => {
     fetchMock.mockImplementation(async () => respond(pull()));

@@ -26,13 +26,10 @@ function useLinkedThreadNavigation({ fromPanel, close }: NavigationOptions) {
     open(entry: PullRequestLinkedThread) {
       if (disabled(entry)) return;
       close?.();
-      if (fromPanel && entry.isCurrentRoom) {
-        if (mobile) panel?.close();
-        if (!current(entry)) navigateRoomThread(entry.roomId, entry.threadId);
-        if (!mobile && frame?.layout === 'filled') frame.setLayout('beside');
-      } else {
-        navigateRoomThread(entry.roomId, entry.threadId);
-      }
+      const sameRoomPanel = fromPanel && entry.isCurrentRoom;
+      if (sameRoomPanel && mobile) panel?.close();
+      if (!current(entry)) navigateRoomThread(entry.roomId, entry.threadId);
+      if (sameRoomPanel && !mobile && frame?.layout === 'filled') frame.setLayout('beside');
     },
   };
 }
