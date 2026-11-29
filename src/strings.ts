@@ -418,6 +418,7 @@ export const en = {
     none: 'None linked',
     noneInRooms: 'No linked threads in your rooms',
     count: 'Linked threads ({{count}})',
+    singleLabel: 'Linked thread: {{title}}',
     thisRoom: 'This room',
     otherRooms: 'Other rooms',
     current: 'Current',

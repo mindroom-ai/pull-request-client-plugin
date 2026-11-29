@@ -203,6 +203,7 @@ export function ThreadPullRequestMenuRows({
           <>
             <button
               type="button"
+              role="menuitem"
               className="mrpr-button"
               aria-expanded={showMerged || Boolean(filter)}
               disabled={Boolean(filter)}

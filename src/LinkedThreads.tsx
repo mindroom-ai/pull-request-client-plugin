@@ -28,7 +28,7 @@ function useLinkedThreadNavigation({ fromPanel, close }: NavigationOptions) {
       close?.();
       if (fromPanel && entry.isCurrentRoom) {
         if (mobile) panel?.close();
-        if (mobile || !current(entry)) navigateRoomThread(entry.roomId, entry.threadId);
+        if (!current(entry)) navigateRoomThread(entry.roomId, entry.threadId);
         if (!mobile && frame?.layout === 'filled') frame.setLayout('beside');
       } else {
         navigateRoomThread(entry.roomId, entry.threadId);
@@ -40,10 +40,12 @@ function useLinkedThreadNavigation({ fromPanel, close }: NavigationOptions) {
 function ThreadRow({
   entry,
   filter,
+  role,
   navigation,
 }: {
   entry: PullRequestLinkedThread;
   filter: string;
+  role?: 'menuitem';
   navigation: ReturnType<typeof useLinkedThreadNavigation>;
 }) {
   const t = usePluginTranslation('pull-requests');
@@ -56,6 +58,7 @@ function ThreadRow({
   return (
     <button
       type="button"
+      role={role}
       className="mrpr-linked-row mrpr-button"
       title={title}
       disabled={navigation.disabled(entry)}
@@ -77,6 +80,7 @@ function ThreadRow({
 type LinkedThreadsProps = NavigationOptions & {
   threads: readonly PullRequestLinkedThread[];
   chips?: boolean;
+  menu?: boolean;
 };
 
 export function LinkedThreads(props: LinkedThreadsProps) {
@@ -88,7 +92,7 @@ export function LinkedThreads(props: LinkedThreadsProps) {
   );
 }
 
-function LinkedThreadList({ threads, chips, ...options }: LinkedThreadsProps) {
+function LinkedThreadList({ threads, chips, menu, ...options }: LinkedThreadsProps) {
   const t = usePluginTranslation('pull-requests');
   const navigation = useLinkedThreadNavigation(options);
   const [search, setSearch] = useState('');
@@ -98,12 +102,14 @@ function LinkedThreadList({ threads, chips, ...options }: LinkedThreadsProps) {
   const active = resolved.length ? threads.filter((entry) => !entry.resolved) : threads;
   const mixed =
     threads.some((entry) => entry.isCurrentRoom) && threads.some((entry) => !entry.isCurrentRoom);
+  const role = menu ? 'menuitem' : undefined;
   const rows = (entries: readonly PullRequestLinkedThread[]) =>
     entries.map((entry) => (
       <ThreadRow
         key={JSON.stringify([entry.roomId, entry.threadId])}
         entry={entry}
         filter={filter}
+        role={role}
         navigation={navigation}
       />
     ));
@@ -137,6 +143,7 @@ function LinkedThreadList({ threads, chips, ...options }: LinkedThreadsProps) {
           <div className="mrpr-linked-resolved">
             <button
               type="button"
+              role={role}
               className="mrpr-button"
               aria-expanded={expanded || Boolean(filter)}
               disabled={Boolean(filter)}
@@ -165,12 +172,13 @@ function SingleThreadButton({
   entry: PullRequestLinkedThread;
   buttonRef: RefObject<HTMLButtonElement | null>;
 }) {
+  const t = usePluginTranslation('pull-requests');
   const title = useThreadTitle(entry.room, entry.threadId);
   const navigation = useLinkedThreadNavigation({ fromPanel: true });
   return (
     <ThreadButton
       buttonRef={buttonRef}
-      label={title}
+      label={t('linkedThreads.singleLabel', { title })}
       count={1}
       disabled={navigation.disabled(entry)}
       onClick={() => navigation.open(entry)}
@@ -248,6 +256,20 @@ export function PanelLinkedThreadsButton({ threads }: Pick<LinkedThreadsProps, '
     );
   const label = t('linkedThreads.count', { count });
   const close = () => setAnchor(undefined);
+  const closeOutside = (event: Event) => {
+    // The pop-out layer covers the trigger, so test the press against its bounds.
+    const box = buttonRef.current?.getBoundingClientRect();
+    refocus.current =
+      event instanceof globalThis.MouseEvent &&
+      !!box &&
+      event.clientX >= box.left &&
+      event.clientX <= box.right &&
+      event.clientY >= box.top &&
+      event.clientY <= box.bottom;
+    if (refocus.current) event.preventDefault();
+    close();
+    return true;
+  };
   return (
     <>
       <ThreadButton
@@ -269,10 +291,7 @@ export function PanelLinkedThreadsButton({ threads }: Pick<LinkedThreadsProps, '
                 initialFocus: false,
                 fallbackFocus: () => menuRef.current!,
                 returnFocusOnDeactivate: false,
-                clickOutsideDeactivates: () => {
-                  close();
-                  return true;
-                },
+                clickOutsideDeactivates: closeOutside,
                 escapeDeactivates: () => {
                   refocus.current = true;
                   close();

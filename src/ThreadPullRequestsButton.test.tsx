@@ -103,7 +103,8 @@ const openMenu = async (view: View) => {
   await act(async () => trigger(view).click());
   return view.getByRole('menu');
 };
-const rows = (view: View) => view.getAllByRole('menuitem');
+const rows = (view: View) =>
+  view.getAllByRole('menuitem').filter((row) => row.matches('.mrpr-thread-menu-item'));
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -165,7 +166,7 @@ describe('ThreadPullRequestsButton', () => {
       [WORKTREE]
     );
     await openMenu(view);
-    const merged = await view.findByRole('button', { name: 'Merged (4)' });
+    const merged = await view.findByRole('menuitem', { name: 'Merged (4)' });
     expect(rows(view).map((row) => row.textContent?.match(/#\d+/)?.[0])).toEqual([
       '#1',
       '#2',

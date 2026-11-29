@@ -77,7 +77,7 @@ function Card({ href, roomId, close, hover }: MessageLinkHoverCardProps & { hove
   };
 
   return (
-    <div className="mrpr-root mrpr-card" style={pluginRootStyle()}>
+    <div className="mrpr-root mrpr-card-shell" style={pluginRootStyle()}>
       <div className="mrpr-card-summary">
         <PullRequestMetaLine>
           <span key="ref" className="mrpr-meta">
@@ -142,7 +142,7 @@ function Card({ href, roomId, close, hover }: MessageLinkHoverCardProps & { hove
       )}
       <div className="mrpr-card-threads">
         <p className="mrpr-linked-label">{t('linkedThreads.heading')}</p>
-        <LinkedThreads threads={linked} close={close} />
+        <LinkedThreads threads={linked} close={close} menu={!hover} />
       </div>
       <MenuGroup>
         <MenuEntry

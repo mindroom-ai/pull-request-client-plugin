@@ -7,14 +7,34 @@
   min-width: 0;
 }
 
-.mrpr-card {
+.mrpr-card-shell {
   box-sizing: border-box;
+  display: flex;
   inline-size: 20rem;
   max-inline-size: calc(100vw - 2rem);
+  max-block-size: min(36rem, 70dvh);
+  flex-direction: column;
+  /* Fallback for extreme zoom, when even the header and actions alone don't fit. */
+  overflow-y: auto;
+}
+.mrpr-card-shell > :not(.mrpr-card-threads) {
+  flex-shrink: 0;
 }
 .mrpr-card-summary,
 .mrpr-card-threads {
   padding: 0.5rem 0.75rem;
+}
+.mrpr-card-threads,
+.mrpr-card-threads .mrpr-linked {
+  display: flex;
+  flex-direction: column;
+}
+.mrpr-card-threads,
+.mrpr-card-threads .mrpr-linked,
+.mrpr-card-threads .mrpr-linked-scroll {
+  min-block-size: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
 }
 .mrpr-card-checks {
   margin-block-start: 0.25rem;

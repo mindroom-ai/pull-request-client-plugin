@@ -2828,7 +2828,7 @@ describe('flat header controls', () => {
     await click(view.getByRole('tab', { name: 'Code' }));
     await click(view.getByRole('button', { name: 'Hide pull request details' }));
     const code = await view.findByTestId('code-mount');
-    const trigger = view.getByRole('button', { name: 'Discuss the diff' });
+    const trigger = view.getByRole('button', { name: 'Linked thread: Discuss the diff' });
     expect(trigger.closest('.mrpr-bar')).not.toBeNull();
     expect(trigger.closest('.mrpr-panel-body')).toBeNull();
     await click(trigger);

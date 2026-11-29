@@ -798,7 +798,8 @@ const banner = (page: Page) => page.locator('[data-thread-context-banner]');
 /** The open thread's pull requests button, in its banner, and the menu it opens. */
 const prButton = (page: Page) => banner(page).locator('.mrpr-thread-button');
 const prMenu = (page: Page) => page.getByRole('menu', { name: /^(Pull requests?|Worktree)\b/ });
-const prItems = (page: Page) => prMenu(page).getByRole('menuitem');
+const prItems = (page: Page) =>
+  prMenu(page).getByRole('menuitem').and(page.locator('.mrpr-thread-menu-item'));
 /** Opens the menu of the open thread's pull requests and gives its items. */
 const openPrMenu = async (page: Page) => {
   await prButton(page).click();
@@ -1571,9 +1572,12 @@ test("the open thread's pull requests are one button in its banner, whose menu l
   await expect(tooltip).toHaveCount(0);
   await expect(items).toHaveCount(ACTIVE_MENU_ORDER.length + 1);
   await expectItems(items, ACTIVE_MENU_ORDER);
-  const merged = prMenu(page).getByRole('button', { name: `Merged (${MERGED_COUNT})` });
+  const merged = prMenu(page).getByRole('menuitem', { name: `Merged (${MERGED_COUNT})` });
   await expect(merged).toHaveAttribute('aria-expanded', 'false');
-  await merged.click();
+  await items.nth(ACTIVE_MENU_ORDER.length - 1).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(merged).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(items).toHaveCount(ALL_PULLS.length + 1);
   await expectItems(items, MENU_ORDER);
   await expect(items.last()).toHaveAttribute('aria-disabled', 'true');
@@ -1786,7 +1790,7 @@ test("on a phone the open thread's pull requests menu fits the window and opens 
     const items = await openPrMenu(page);
     await expect(items).toHaveCount(ACTIVE_MENU_ORDER.length);
     await prMenu(page)
-      .getByRole('button', { name: `Merged (${MERGED_COUNT})` })
+      .getByRole('menuitem', { name: `Merged (${MERGED_COUNT})` })
       .tap();
     await expect(items).toHaveCount(ALL_PULLS.length);
     await expect(items.nth(0)).toContainText(PULLS.sessionStore.title, { timeout: 30_000 });

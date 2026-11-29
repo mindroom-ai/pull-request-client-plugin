@@ -155,6 +155,28 @@ describe('Linked thread navigation', () => {
     expect(mocks.closePanel).not.toHaveBeenCalled();
   });
 
+  it('closes a floating list on a press over its covered trigger and restores focus', async () => {
+    const client = testMatrixClient();
+    const local = addTestRoom(client, ROOM);
+    link(local, '$First');
+    link(local, '$Second');
+    const view = await render(<Surface toolbar />, client);
+    const trigger = view.getByRole('button', { name: 'Linked threads (2)' });
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 10, y: 10, width: 56, height: 32 })
+    );
+    await click(trigger);
+    view.getByRole('button', { name: 'First' }).focus();
+    const press = new MouseEvent('mousedown', { clientX: 30, clientY: 20, cancelable: true });
+    await act(() => {
+      const outside = trapOptions().clickOutsideDeactivates;
+      if (typeof outside === 'function') outside(press);
+    });
+    expect(press.defaultPrevented).toBe(true);
+    expect(view.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it('unfills the single Current thread without navigating; beside, its chip is disabled', async () => {
     const client = testMatrixClient();
     link(addTestRoom(client, ROOM), '$Current thread');
@@ -163,7 +185,7 @@ describe('Linked thread navigation', () => {
     const filled = await render(<Surface toolbar />, client, {
       frame: { layout: 'filled', label: 'PR', setLayout },
     });
-    await click(filled.getByRole('button', { name: 'Current thread' }));
+    await click(filled.getByRole('button', { name: 'Linked thread: Current thread' }));
     expect(setLayout).toHaveBeenCalledExactlyOnceWith('beside');
     expect(mocks.navigate).not.toHaveBeenCalled();
     filled.unmount();
@@ -198,6 +220,16 @@ describe('Linked thread navigation', () => {
       mocks.navigate.mock.invocationCallOrder[1]!
     );
     expect(setLayout).not.toHaveBeenCalled();
+  });
+
+  it('on mobile reveals the current thread without adding a navigation entry', async () => {
+    const client = testMatrixClient();
+    link(addTestRoom(client, ROOM), '$Current thread');
+    mocks.shown = '$Current thread';
+    const view = await render(<Surface chips />, client, { screenSize: 'Mobile' });
+    await click(view.getByRole('button', { name: 'Current thread Current' }));
+    expect(mocks.closePanel).toHaveBeenCalledOnce();
+    expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
   it('loads no folded titles until expansion, and searches resolved titles and room names', async () => {

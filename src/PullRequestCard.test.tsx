@@ -9,6 +9,7 @@ import {
   addTestRoom,
   emptyMatrixClient,
   linkTestThread,
+  resolveTestThread,
   testMatrixClient,
 } from './testing/matrixClient';
 import { PullRequestCard, PullRequestLinkHoverCard } from './PullRequestCard';
@@ -36,7 +37,8 @@ vi.mock('@mindroom/client-sdk/core', async (importOriginal) => {
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock('@mindroom/client-sdk/room', async (original) => ({
   ...(await original<typeof import('@mindroom/client-sdk/room')>()),
-  useThreadTitle: () => 'Discuss the change',
+  useThreadTitle: (_room: unknown, id: string) =>
+    id === '$design' ? 'Discuss the change' : id.slice(1),
   useRoomNavigate: () => ({ navigateRoomThread: navigate }),
 }));
 
@@ -100,21 +102,26 @@ afterEach(() => {
 
 describe('PullRequestCard', () => {
   it.each([
-    ['tap card', PullRequestCard],
-    ['hover card', PullRequestLinkHoverCard],
+    ['tap card', PullRequestCard, 'menuitem'],
+    ['hover card', PullRequestLinkHoverCard, 'button'],
   ] as const)(
     '%s opens a linked room thread even when GitHub returns 403',
-    async (_surface, Card) => {
+    async (_surface, Card, role) => {
       const matrix = testMatrixClient();
       const other = addTestRoom(matrix, '!design:example.org');
       other.name = 'Design';
       linkTestThread(other, '$design', 200);
+      for (let index = 1; index <= 9; index++) linkTestThread(other, `$Discussion ${index}`, 200);
+      resolveTestThread(other, '$Discussion 9');
       room.panel = { open: vi.fn() };
       const close = vi.fn();
       navigate.mockClear();
       fetchMock.mockImplementation(async () => respond({}, 403));
       const view = await show(close, matrix, Card);
-      const linked = view.getByRole('button', { name: 'Discuss the change Design' });
+      const linked = view.getByRole(role, { name: 'Discuss the change Design' });
+      expect(view.getByRole(role, { name: 'Resolved (1)' }).getAttribute('aria-expanded')).toBe(
+        'false'
+      );
       const scroll = linked.closest('.mrpr-linked-scroll')!;
       for (const action of ['Open in side panel', 'Open on GitHub', 'Copy link']) {
         expect(scroll.contains(view.getByText(action))).toBe(false);
