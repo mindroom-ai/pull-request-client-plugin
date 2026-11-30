@@ -103,6 +103,11 @@ const openMenu = async (view: View) => {
   await act(async () => trigger(view).click());
   return view.getByRole('menu');
 };
+const search = (input: HTMLElement, query: string) =>
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, query);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
 const rows = (view: View) =>
   view.getAllByRole('menuitem').filter((row) => row.matches('.mrpr-thread-menu-item'));
 
@@ -185,23 +190,41 @@ describe('ThreadPullRequestsButton', () => {
     expect(view.getByText('this worktree')).toBeTruthy();
     await act(() => merged.click());
     const input = view.getByRole('searchbox', { name: 'Filter 7 pull requests...' });
-    for (const [search, result] of [
+    for (const [query, result] of [
       ['NAVIGATION', '#4'],
       ['#6', '#6'],
       ['other', '#7'],
     ]) {
-      await act(() => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
-          input,
-          search
-        );
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      });
+      await search(input, query);
+      expect(view.queryByRole('menuitem', { name: /^Merged \(/ })).toBeNull();
       expect(rows(view)).toHaveLength(2);
       expect(rows(view)[0]?.textContent).toContain(result);
       expect(rows(view)[1]).toBe(footer);
       expect(footer.textContent?.includes(worktree.branch)).toBe(result !== '#4');
     }
+  });
+
+  it('shows all seven merged pull requests without a fold', async () => {
+    withToken();
+    const worktree = { ...WORKTREE, branch: 'refresh-fixtures' };
+    const links = Array.from({ length: 7 }, (_, i) => ({ number: i + 1 }));
+    const pulls = Object.fromEntries(links.map(({ number }) => [number, pull('merged')]));
+    pulls[4] = pull('merged', { title: 'Refresh fixtures', head: { ref: worktree.branch } });
+    serve(pulls);
+    const { view } = await show(links, [worktree]);
+    await view.findByRole('button', { name: 'Pull requests (7): Merged' });
+    await openMenu(view);
+
+    expect(view.queryByRole('menuitem', { name: /^Merged \(/ })).toBeNull();
+    expect(rows(view)).toHaveLength(8);
+    const footer = rows(view).at(-1)!;
+    expect(footer.textContent).toContain(worktree.path);
+    expect(footer.textContent).not.toContain(worktree.branch);
+    expect(view.getByText('this worktree')).toBeTruthy();
+
+    await search(view.getByRole('searchbox', { name: 'Filter 7 pull requests...' }), 'FIXTURES');
+    expect(rows(view)).toHaveLength(2);
+    expect(rows(view)[0]?.textContent).toContain('#4');
   });
 
   it('names a thread with only a worktree by it, and lists the worktree alone', async () => {

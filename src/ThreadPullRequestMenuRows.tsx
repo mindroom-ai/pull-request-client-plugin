@@ -168,7 +168,10 @@ export function ThreadPullRequestMenuRows({
           .includes(filter)
       )
     : ordered;
-  const merged = scaled ? matches.filter(({ answer }) => answer?.state === 'merged') : [];
+  const merged =
+    scaled && matches.some(({ answer }) => answer?.state !== 'merged')
+      ? matches.filter(({ answer }) => answer?.state === 'merged')
+      : [];
   const others = merged.length
     ? matches.filter(({ answer }) => answer?.state !== 'merged')
     : matches;

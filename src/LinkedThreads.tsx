@@ -95,7 +95,10 @@ function LinkedThreadList({ threads, chips, menu, ...options }: LinkedThreadsPro
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState(false);
   const filter = threads.length > 6 ? search.trim().toLowerCase() : '';
-  const resolved = threads.length > 5 ? threads.filter((entry) => entry.resolved) : [];
+  const resolved =
+    threads.length > 5 && threads.some((entry) => !entry.resolved)
+      ? threads.filter((entry) => entry.resolved)
+      : [];
   const active = resolved.length ? threads.filter((entry) => !entry.resolved) : threads;
   const mixed =
     threads.some((entry) => entry.isCurrentRoom) && threads.some((entry) => !entry.isCurrentRoom);
