@@ -52,12 +52,12 @@ const render = (
   options?: Pick<Parameters<typeof renderPluginComponent>[1], 'frame' | 'screenSize'>
 ) => renderPluginComponent(ui, { id: 'pull-requests', plugin, client, ...options });
 
-function Surface({ toolbar, chips }: { toolbar?: boolean; chips?: boolean }) {
+function Surface({ toolbar, chips, menu }: { toolbar?: boolean; chips?: boolean; menu?: boolean }) {
   const threads = usePullRequestLinkedThreads(REF, ROOM);
   return toolbar ? (
     <PanelLinkedThreadsButton threads={threads} />
   ) : (
-    <LinkedThreads threads={threads} fromPanel chips={chips} />
+    <LinkedThreads threads={threads} fromPanel chips={chips} menu={menu} />
   );
 }
 
@@ -231,6 +231,24 @@ describe('Linked thread navigation', () => {
     expect(mocks.closePanel).toHaveBeenCalledOnce();
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
+
+  it.each(['menu', 'chips'])(
+    'shows all six resolved threads without a fold in %s',
+    async (mode) => {
+      const client = testMatrixClient();
+      const room = addTestRoom(client, ROOM);
+      const titles = Array.from({ length: 6 }, (_, i) => `Review ${i + 1}`);
+      for (const title of titles) {
+        link(room, `$${title}`);
+        resolveTestThread(room, `$${title}`);
+      }
+      const chips = mode === 'chips';
+      const view = await render(<Surface chips={chips} menu={!chips} />, client);
+      const role = chips ? 'button' : 'menuitem';
+      expect(view.queryByRole(role, { name: chips ? '+6 resolved' : 'Resolved (6)' })).toBeNull();
+      for (const title of titles) expect(view.getByRole(role, { name: title })).toBeTruthy();
+    }
+  );
 
   it('loads no folded titles until expansion, and searches resolved titles and room names', async () => {
     const client = testMatrixClient();
