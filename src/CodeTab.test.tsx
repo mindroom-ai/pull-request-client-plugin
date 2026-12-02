@@ -2825,6 +2825,24 @@ describe('CodeTab', () => {
       expect(view.scrollTo).toHaveBeenCalledWith({ type: 'item', id: path, align: 'start' });
     });
 
+    it('keeps the sole Tests chip active for inline-only Rust changes', async () => {
+      const tab = await show({
+        files: [
+          file({
+            path: 'src/lib.rs',
+            patch:
+              '@@ -1,4 +1,4 @@\n #[cfg(test)]\n mod checks {\n-    fn before() {}\n+    fn after() {}\n }',
+          }),
+        ],
+      });
+      await click(tab.getByRole('button', { name: 'Line distribution' }));
+      const testsChip = { name: /Tests\s*100%/ };
+      await click(tab.getByRole('button', testsChip));
+      expect(tab.getByRole('button', testsChip).getAttribute('aria-pressed')).toBe('true');
+      expect(tab.getByText('1 file · 2 lines')).toBeTruthy();
+      expect(tab.queryByText('0 files · 0 lines')).toBeNull();
+    });
+
     it('hides tests by path but keeps a Rust source diff with only test lines', async () => {
       const path = 'src/lib.rs';
       const testPaths = ['src/tests.rs', 'src/main/tests/foo.rs', 'src/app.test.ts'];

@@ -564,12 +564,10 @@ export function CodeTab({
     () => new Set((viewFiles ?? []).map((file) => file.path).filter(isTestFile)),
     [viewFiles]
   );
-  const presentKinds = useMemo(() => {
-    const kinds = new Set(summarizeByKind(distributionFiles, 'total').map(({ kind }) => kind));
-    // A source file can have test-only churn without becoming a test file.
-    for (const { pathKind } of distributionFiles) kinds.add(pathKind);
-    return [...kinds];
-  }, [distributionFiles]);
+  const presentKinds = useMemo(
+    () => summarizeByKind(distributionFiles, 'total').map((entry) => entry.kind),
+    [distributionFiles]
+  );
   // Directory drill-down resets when switching commits; non-test kind toggles stay in tab state.
   const [storedDirFilter, setStoredDirFilter] = useState({ view, prefix: '' });
   if (storedDirFilter.view !== view) setStoredDirFilter({ view, prefix: '' });
@@ -630,7 +628,9 @@ export function CodeTab({
     if (!hideTests && !hasDistributionFilter) return null;
     const paths = new Set(scopedDistributionFiles.map((file) => file.path));
     for (const file of distributionFiles) {
-      if (activeKinds.has(file.pathKind) && (!dirPrefix || file.path.startsWith(dirPrefix))) {
+      const pathKindHidden =
+        file.pathKind === 'test' ? hideTests : hiddenNonTestKinds.has(file.pathKind);
+      if (!pathKindHidden && (!dirPrefix || file.path.startsWith(dirPrefix))) {
         paths.add(file.path);
       }
     }
@@ -640,7 +640,7 @@ export function CodeTab({
     hasDistributionFilter,
     scopedDistributionFiles,
     distributionFiles,
-    activeKinds,
+    hiddenNonTestKinds,
     dirPrefix,
   ]);
   const shownDiffs = useMemo(
