@@ -58,7 +58,7 @@ import { DiffOptionsMenu } from './detail/DiffOptionsMenu';
 import { OffDiffThreads } from './detail/OffDiffThreads';
 import { ReviewThreadCard } from './detail/ReviewThreadCard';
 import { TruncatedNote } from './detail/TruncatedNote';
-import type { ChangedFileKind } from './diff/changedFileKind';
+import { isTestFile, type ChangedFileKind } from './diff/changedFileKind';
 import { useCodePrefs } from './diff/codePrefs';
 import {
   areAllDiffFilesCollapsed,
@@ -85,7 +85,6 @@ import { LineDistribution } from './diff/LineDistribution';
 import {
   activeKindsFrom,
   canHideKind,
-  isTestOnlyDistributionFile,
   normalizeDirPrefix,
   projectFilesByKinds,
   summarizeByKind,
@@ -562,13 +561,15 @@ export function CodeTab({
   );
   const distributionFiles = useMemo(() => toDistributionFiles(viewFiles ?? []), [viewFiles]);
   const testPaths = useMemo(
-    () => new Set(distributionFiles.filter(isTestOnlyDistributionFile).map((file) => file.path)),
-    [distributionFiles]
+    () => new Set((viewFiles ?? []).map((file) => file.path).filter(isTestFile)),
+    [viewFiles]
   );
-  const presentKinds = useMemo(
-    () => summarizeByKind(distributionFiles, 'total').map((entry) => entry.kind),
-    [distributionFiles]
-  );
+  const presentKinds = useMemo(() => {
+    const kinds = new Set(summarizeByKind(distributionFiles, 'total').map(({ kind }) => kind));
+    // A source file can have test-only churn without becoming a test file.
+    for (const { pathKind } of distributionFiles) kinds.add(pathKind);
+    return [...kinds];
+  }, [distributionFiles]);
   // Directory drill-down resets when switching commits; non-test kind toggles stay in tab state.
   const [storedDirFilter, setStoredDirFilter] = useState({ view, prefix: '' });
   if (storedDirFilter.view !== view) setStoredDirFilter({ view, prefix: '' });
@@ -625,13 +626,23 @@ export function CodeTab({
         : kindFilteredFiles,
     [kindFilteredFiles, dirPrefix]
   );
-  const includedPaths = useMemo(
-    () =>
-      hideTests || hasDistributionFilter
-        ? new Set(scopedDistributionFiles.map((file) => file.path))
-        : null,
-    [hideTests, hasDistributionFilter, scopedDistributionFiles]
-  );
+  const includedPaths = useMemo(() => {
+    if (!hideTests && !hasDistributionFilter) return null;
+    const paths = new Set(scopedDistributionFiles.map((file) => file.path));
+    for (const file of distributionFiles) {
+      if (activeKinds.has(file.pathKind) && (!dirPrefix || file.path.startsWith(dirPrefix))) {
+        paths.add(file.path);
+      }
+    }
+    return paths;
+  }, [
+    hideTests,
+    hasDistributionFilter,
+    scopedDistributionFiles,
+    distributionFiles,
+    activeKinds,
+    dirPrefix,
+  ]);
   const shownDiffs = useMemo(
     () =>
       includedPaths

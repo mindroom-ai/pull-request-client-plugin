@@ -2817,28 +2817,38 @@ describe('CodeTab', () => {
       expect(tab.queryByText(/test file hidden/)).toBeNull();
       await click(tests);
       expect(tab.getByText('1 file · 4 lines')).toBeTruthy();
+
+      await click(tab.getByRole('button', { name: /Code\s*50%/ }));
+      expect(tab.getByText('1 file · 2 lines')).toBeTruthy();
+      expect(itemOf(path)?.fileDiff).toBe(originalDiff);
+      await click(tab.getByRole('button', { name: /lib\.rs/ }));
+      expect(view.scrollTo).toHaveBeenCalledWith({ type: 'item', id: path, align: 'start' });
     });
 
-    it('hides and restores a test-only inline Rust diff using the toolbar preference', async () => {
+    it('hides tests by path but keeps a Rust source diff with only test lines', async () => {
       const path = 'src/lib.rs';
+      const testPaths = ['src/tests.rs', 'src/main/tests/foo.rs', 'src/app.test.ts'];
       const tab = await show({
         files: [
-          file({
-            path,
-            patch:
-              '@@ -1,4 +1,4 @@\n #[cfg(test)]\n mod checks {\n-    fn before() {}\n+    fn after() {}\n }',
-          }),
+          file({ path, deletions: 0, patch: '@@ -1 +1,2 @@\n+#[cfg(test)]\n pub fn run() {}' }),
+          ...testPaths.map((path) => file({ path })),
         ],
       });
-      expect(diffNames()).toEqual([path]);
+      await click(tab.getByRole('button', { name: 'Line distribution' }));
+      const tests = tab.getByRole('button', { name: /Tests\s*100%/ });
+      expect(tab.getByText('4 files · 7 lines')).toBeTruthy();
+      const originalDiff = itemOf(path)?.fileDiff;
+      expect(originalDiff).toBeTruthy();
+
       await click(tab.getByRole('button', { name: 'Hide test files' }));
-      expect(tab.queryByTestId('diff-view')).toBeNull();
-      expect(tab.getByText('Only test files changed, and test files are hidden.')).toBeTruthy();
-      await click(tab.getByRole('button', { name: '1 test file hidden' }));
       expect(diffNames()).toEqual([path]);
-      expect(
-        tab.getByRole('button', { name: 'Hide test files' }).getAttribute('aria-pressed')
-      ).toBe('false');
+      expect(itemOf(path)?.fileDiff).toBe(originalDiff);
+      expect(tests.getAttribute('aria-pressed')).toBe('false');
+      expect(tab.getByText('0 files · 0 lines')).toBeTruthy();
+
+      await click(tab.getByRole('button', { name: '3 test files hidden' }));
+      expect(diffNames()).toHaveLength(4);
+      expect(tests.getAttribute('aria-pressed')).toBe('true');
     });
 
     it('disables the Line distribution toggle with aria-pressed="false" in empty-state PRs', async () => {

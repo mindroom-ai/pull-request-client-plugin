@@ -11,7 +11,6 @@ import {
   dominantKindOf,
   formatShare,
   formatSigned,
-  isTestOnlyDistributionFile,
   layoutIcicle,
   normalizeDirPrefix,
   projectFilesByKinds,
@@ -314,8 +313,6 @@ describe('mixed Rust distribution', () => {
       kind: 'code',
     });
     expect(mixed).toMatchObject({ additions: 2, deletions: 3, pathKind: 'code', kind: 'test' });
-    expect(isTestOnlyDistributionFile(mixed)).toBe(false);
-    expect(isTestOnlyDistributionFile(projected[0])).toBe(true);
   });
 
   it('credits each kind without double-counting the file in the icicle hierarchy', () => {

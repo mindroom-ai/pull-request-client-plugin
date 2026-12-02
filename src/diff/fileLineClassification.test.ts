@@ -246,15 +246,54 @@ ${' '}
     expect(splitRustTestLines(patch, 1, 1)).toEqual({ code: counts(1, 1), test: counts(0) });
   });
 
-  it.each(['     for x in xs {\n', ''])(
-    'keeps a hunk hint after an indented closing brace',
-    (open) => {
-      const patch = `@@ -20,4 +20,5 @@ mod tests {
-${open}     }
+  it('keeps a hunk hint after an indented closing brace that matches a local opener', () => {
+    const patch = `@@ -20,4 +20,5 @@ mod tests {
+     for x in xs {
+     }
 +    assert!(!false);`;
-      expect(splitRustTestLines(patch, 1, 0)).toEqual({ code: counts(0), test: counts(1) });
-    }
-  );
+    expect(splitRustTestLines(patch, 1, 0)).toEqual({ code: counts(0), test: counts(1) });
+  });
+
+  it.each([
+    ['r#"', '"#'],
+    ['"', '"'],
+  ])('keeps unindented string contents in a test hunk (%s)', (open, close) => {
+    const patch = `@@ -3,7 +3,7 @@ mod tests {
+     const INPUT: &str = ${open}
+ first
+ second
+-third
++fourth
+ ${close};
+-    fn has_marker() -> bool { INPUT.contains("third") }
++    fn has_marker() -> bool { INPUT.contains("fourth") }
+ }`;
+    expect(splitRustTestLines(patch, 2, 2)).toEqual({ code: counts(0), test: counts(2, 2) });
+  });
+
+  it('keeps unindented block-comment contents in a test hunk', () => {
+    const patch = `@@ -3,5 +3,5 @@ mod tests {
+     /*
+-old comment
++new comment
+ */
+-    fn old() {}
++    fn new() {}
+ }`;
+    expect(splitRustTestLines(patch, 2, 2)).toEqual({ code: counts(0), test: counts(2, 2) });
+  });
+
+  it('ends a nested test module at its unmatched indented closing brace', () => {
+    const patch = `@@ -15,5 +15,5 @@     mod tests {
+         fn check() {}
+-    } // old comment
++    } // new comment
+     pub fn production() -> u8 {
+-        1
++        2
+     }`;
+    expect(splitRustTestLines(patch, 2, 2)).toEqual({ code: counts(1, 1), test: counts(1, 1) });
+  });
 
   it('ends a hunk hint at a column-zero closing brace', () => {
     const patch = `@@ -30,4 +30,5 @@ mod tests {
@@ -295,6 +334,16 @@ ${' '}
 -fn old_code() {}
 +fn new_code() {}`;
     expect(splitRustTestLines(patch, 2, 3)).toEqual({ code: counts(1, 1), test: counts(1, 2) });
+  });
+
+  it.each(['test', 'codec_test'])('treats a public %s module without cfg as code', (name) => {
+    const heading = `pub mod ${name} {`;
+    const body = `-    pub fn run() -> &'static str { "old" }
++    pub fn run() -> &'static str { "new" }
+ }`;
+    const expected = { code: counts(1, 1), test: counts(0) };
+    expect(splitRustTestLines(`@@ -2,2 +2,2 @@ ${heading}\n${body}`, 1, 1)).toEqual(expected);
+    expect(splitRustTestLines(`@@ -1,3 +1,3 @@\n ${heading}\n${body}`, 1, 1)).toEqual(expected);
   });
 
   it.each([

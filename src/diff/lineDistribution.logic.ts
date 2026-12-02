@@ -109,10 +109,6 @@ export function dominantKindOf(
   return best;
 }
 
-export function isTestOnlyDistributionFile({ byKind }: DistributionFile): boolean {
-  return byKind.test !== undefined && !byKind.code && !byKind.docs && !byKind.generated;
-}
-
 export function projectFilesByKinds(
   files: readonly DistributionFile[],
   activeKinds: ReadonlySet<ChangedFileKind>

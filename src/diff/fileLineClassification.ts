@@ -95,7 +95,7 @@ function isTestCfgExpr(expr: string): boolean {
 
 const CFG = /^cfg\s*\(([\s\S]*)\)$/;
 const TEST_FN = /^(?:[A-Za-z_][A-Za-z0-9_]*::)*test(?:\s*\([\s\S]*\))?$/;
-const MOD_TEST_HEADER = /^(?:pub(?:\([^)]*\))?\s+)?mod\s+(?:tests?|[A-Za-z0-9_]+_tests?)\b/;
+const MOD_TEST_HEADER = /^(?:pub(?:\([^)]*\))?\s+)?mod\s+(?:tests|[A-Za-z0-9_]+_tests)\b/;
 const HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(?: (.*))?$/;
 const leadingIndent = (line: string) => line.length - line.trimStart().length;
 
@@ -140,13 +140,14 @@ function scanLine(s: ReturnType<typeof side>, line: string, counted: boolean) {
   const { lex, stack } = s;
   const indent = leadingIndent(line);
   const trimmed = line.slice(indent);
+  const inCode = lex.quoteEnd === null && lex.comments === 0;
   let test = s.testBlockDepth !== null || s.bodyIndent !== null;
-  // A heading can outlive its module, and unseen nested blocks can close at any body indent.
-  if (s.bodyIndent !== null && trimmed && indent < s.bodyIndent) {
+  // A heading can outlive its module, but literal and comment lines don't delimit its scope.
+  if (inCode && s.bodyIndent !== null && trimmed && indent < s.bodyIndent) {
     s.bodyIndent = null;
     test = s.testBlockDepth !== null || trimmed.startsWith('}');
   }
-  const atRoot = !stack.length && !s.pending && !s.attr && !lex.comments && lex.quoteEnd === null;
+  const atRoot = inCode && !stack.length && !s.pending && !s.attr;
   if (indent === 0 && !test && atRoot && testModContext(line)) {
     s.pending = { baseDepth: 0, kind: 'braced-item' };
   }
@@ -178,6 +179,8 @@ function scanLine(s: ReturnType<typeof side>, line: string, counted: boolean) {
       s.attr = { inner: text === '#![', depth: 1, indent, buf: '', changedLines: 0 };
       test ||= s.pending !== null;
     } else if (text === '}' || text === ')' || text === ']') {
+      // An unmatched brace closes the hinted module; this line is already attributed.
+      if (text === '}' && depth === 0) s.bodyIndent = null;
       stack.pop();
       if (s.testBlockDepth === stack.length) s.testBlockDepth = null;
       if (s.pending && stack.length < s.pending.baseDepth) s.pending = null;
