@@ -2792,6 +2792,55 @@ describe('CodeTab', () => {
       }
     });
 
+    it('filters kind counts in a mixed-only Rust PR without removing the diff', async () => {
+      const path = 'src/lib.rs';
+      const tab = await show({
+        files: [
+          file({
+            path,
+            additions: 3,
+            patch: '@@ -1 +1,3 @@\n-fn old() {}\n+fn new() {}\n+#[cfg(test)]\n+mod checks {}',
+          }),
+        ],
+      });
+      await click(tab.getByRole('button', { name: 'Line distribution' }));
+      const tests = tab.getByRole('button', { name: /Tests\s*50%/ });
+      const originalDiff = itemOf(path)?.fileDiff;
+      expect(originalDiff).toBeTruthy();
+      expect(tab.getByText('1 file · 4 lines')).toBeTruthy();
+      expect(tab.queryByRole('button', { name: 'Hide test files' })).toBeNull();
+
+      await click(tests);
+      expect(tests.getAttribute('aria-pressed')).toBe('false');
+      expect(tab.getByText('1 file · 2 lines')).toBeTruthy();
+      expect(itemOf(path)?.fileDiff).toBe(originalDiff);
+      expect(tab.queryByText(/test file hidden/)).toBeNull();
+      await click(tests);
+      expect(tab.getByText('1 file · 4 lines')).toBeTruthy();
+    });
+
+    it('hides and restores a test-only inline Rust diff using the toolbar preference', async () => {
+      const path = 'src/lib.rs';
+      const tab = await show({
+        files: [
+          file({
+            path,
+            patch:
+              '@@ -1,4 +1,4 @@\n #[cfg(test)]\n mod checks {\n-    fn before() {}\n+    fn after() {}\n }',
+          }),
+        ],
+      });
+      expect(diffNames()).toEqual([path]);
+      await click(tab.getByRole('button', { name: 'Hide test files' }));
+      expect(tab.queryByTestId('diff-view')).toBeNull();
+      expect(tab.getByText('Only test files changed, and test files are hidden.')).toBeTruthy();
+      await click(tab.getByRole('button', { name: '1 test file hidden' }));
+      expect(diffNames()).toEqual([path]);
+      expect(
+        tab.getByRole('button', { name: 'Hide test files' }).getAttribute('aria-pressed')
+      ).toBe('false');
+    });
+
     it('disables the Line distribution toggle with aria-pressed="false" in empty-state PRs', async () => {
       // Test-only PR with Hide tests enabled: disabled, aria-pressed="false", no region rendered.
       const testOnly = await show({

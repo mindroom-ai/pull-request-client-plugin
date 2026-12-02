@@ -6,7 +6,11 @@ import plugin from '../index';
 import { act } from '../testing/act';
 import type { ChangedFileKind } from './changedFileKind';
 import { LineDistribution, type LineDistributionProps } from './LineDistribution';
-import { ICICLE_ROW_HEIGHT, toDistributionFiles } from './lineDistribution.logic';
+import {
+  ICICLE_ROW_HEIGHT,
+  projectFilesByKinds,
+  toDistributionFiles,
+} from './lineDistribution.logic';
 
 const prFile = (
   path: string,
@@ -50,7 +54,7 @@ const mount = (over: Partial<LineDistributionProps> = {}) => {
   const dirPrefix = over.dirPrefix ?? '';
   const scopedFiles =
     over.scopedFiles ??
-    files.filter((f) => activeKinds.has(f.kind) && (!dirPrefix || f.path.startsWith(dirPrefix)));
+    projectFilesByKinds(files, activeKinds).filter((f) => f.path.startsWith(dirPrefix));
   const props: LineDistributionProps = {
     files,
     scopedFiles,
@@ -318,6 +322,40 @@ describe('LineDistribution', () => {
     });
     expect(icicle.container.textContent).not.toContain('NaN');
     expect(icicle.container.querySelectorAll('g.mrpr-dist-icicle-node').length).toBeGreaterThan(0);
+  });
+
+  it('uses projected per-file net for the scope share and colors the Bars dot by metric', async () => {
+    const files = toDistributionFiles([
+      {
+        ...prFile('src/lib.rs', 1, 2),
+        patch: `@@ -1,6 +1,5 @@
++fn production() {}
+ #[cfg(test)]
+ mod checks {
+-    fn old() {}
+-    fn obsolete() {}
+     fn retained() {}
+  }`,
+      },
+      prFile('docs/note.md', 2, 0),
+    ]);
+    const net = await mount({ files, dirPrefix: 'src/', metric: 'net' });
+    expect(net.getByText('1 file · -1 net (33%)')).toBeTruthy();
+    expect(
+      net
+        .getByRole('button', { name: /lib\.rs/ })
+        .querySelector('.mrpr-dist-dot')
+        ?.getAttribute('data-kind')
+    ).toBe('test');
+    net.unmount();
+
+    const adds = await mount({ files, dirPrefix: 'src/', metric: 'additions' });
+    expect(
+      adds
+        .getByRole('button', { name: /lib\.rs/ })
+        .querySelector('.mrpr-dist-dot')
+        ?.getAttribute('data-kind')
+    ).toBe('code');
   });
 
   it('renders Net Bars and Icicle with cancellation, signed labels, neutral dirs, zero-net empty state, and churn total captions', async () => {

@@ -6,6 +6,7 @@ import {
   COMPACT_ROW_LIMIT,
   buildDirectoryRows,
   computeBarWidths,
+  dominantKindOf,
   formatShare,
   formatSigned,
   metricValue,
@@ -171,7 +172,11 @@ export function DistributionBars(props: DistributionViewProps) {
                   fmt={fmt}
                   onClick={() => onSelectFile(file.path)}
                 >
-                  <span aria-hidden className="mrpr-dist-dot" data-kind={file.kind} />
+                  <span
+                    aria-hidden
+                    className="mrpr-dist-dot"
+                    data-kind={dominantKindOf(file, metric)}
+                  />
                   <span className="mrpr-dist-status" data-status={badge.tone} title={statusLabel}>
                     <span aria-hidden="true">{badge.letter}</span>
                     <span className="mrpr-sr-only">{statusLabel}</span>

@@ -6,6 +6,13 @@ import { changedFileKind, isTestFile } from './changedFileKind';
 describe('changedFileKind', () => {
   it.each([
     ['src/contest.py', 'code'],
+    ['src/test.rs', 'test'],
+    ['src/tests.rs', 'test'],
+    ['src/parser_tests.RS', 'test'],
+    ['src/test_utils.rs', 'code'],
+    ['src/test_parser.rs', 'code'],
+    ['benches/parser.rs', 'code'],
+    ['src/tests.ts', 'code'],
     ['test/fixtures/pr.json', 'test'],
     ['pnpm-lock.yaml', 'generated'],
     ['convex/_generated/api.d.ts', 'generated'],

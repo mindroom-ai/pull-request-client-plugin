@@ -12,6 +12,7 @@ import {
   formatShare,
   formatSigned,
   metricValue,
+  projectFilesByKinds,
   summarizeByKind,
   type DistributionFile,
   type DistributionMetric,
@@ -81,11 +82,11 @@ export function LineDistribution(props: LineDistributionProps) {
   );
   const activeTotal = useMemo(
     () =>
-      kindSummaries.reduce(
-        (sum, entry) => (activeKinds.has(entry.kind) ? sum + entry.value : sum),
+      projectFilesByKinds(files, activeKinds).reduce(
+        (sum, file) => sum + metricValue(file, metric),
         0
       ),
-    [kindSummaries, activeKinds]
+    [files, activeKinds, metric]
   );
   const scopeTotal = useMemo(
     () => scopedFiles.reduce((sum, file) => sum + metricValue(file, metric), 0),

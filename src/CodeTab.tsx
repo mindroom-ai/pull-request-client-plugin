@@ -58,7 +58,7 @@ import { DiffOptionsMenu } from './detail/DiffOptionsMenu';
 import { OffDiffThreads } from './detail/OffDiffThreads';
 import { ReviewThreadCard } from './detail/ReviewThreadCard';
 import { TruncatedNote } from './detail/TruncatedNote';
-import { isTestFile, type ChangedFileKind } from './diff/changedFileKind';
+import type { ChangedFileKind } from './diff/changedFileKind';
 import { useCodePrefs } from './diff/codePrefs';
 import {
   areAllDiffFilesCollapsed,
@@ -85,7 +85,9 @@ import { LineDistribution } from './diff/LineDistribution';
 import {
   activeKindsFrom,
   canHideKind,
+  isTestOnlyDistributionFile,
   normalizeDirPrefix,
+  projectFilesByKinds,
   summarizeByKind,
   toDistributionFiles,
 } from './diff/lineDistribution.logic';
@@ -538,10 +540,6 @@ export function CodeTab({
     () => new Map(parsedFiles.map((file) => [resolveFileDiffPath(file), file])),
     [parsedFiles]
   );
-  const testPaths = useMemo(
-    () => new Set((viewFiles ?? []).map((file) => file.path).filter(isTestFile)),
-    [viewFiles]
-  );
   const sourceByPath = useMemo(
     () => new Map(viewFiles?.map((file) => [file.path, file])),
     [viewFiles]
@@ -563,6 +561,10 @@ export function CodeTab({
     [preparedFiles]
   );
   const distributionFiles = useMemo(() => toDistributionFiles(viewFiles ?? []), [viewFiles]);
+  const testPaths = useMemo(
+    () => new Set(distributionFiles.filter(isTestOnlyDistributionFile).map((file) => file.path)),
+    [distributionFiles]
+  );
   const presentKinds = useMemo(
     () => summarizeByKind(distributionFiles, 'total').map((entry) => entry.kind),
     [distributionFiles]
@@ -583,7 +585,7 @@ export function CodeTab({
     [presentKinds, hideTests, hiddenNonTestKinds]
   );
   const kindFilteredFiles = useMemo(
-    () => distributionFiles.filter((file) => activeKinds.has(file.kind)),
+    () => projectFilesByKinds(distributionFiles, activeKinds),
     [distributionFiles, activeKinds]
   );
   const dirPrefix = useMemo(
