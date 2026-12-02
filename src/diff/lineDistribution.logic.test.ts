@@ -8,10 +8,12 @@ import {
   buildIcicleTree,
   canHideKind,
   computeBarWidths,
+  dominantKindOf,
   formatShare,
   formatSigned,
   layoutIcicle,
   normalizeDirPrefix,
+  projectFilesByKinds,
   sortFilesByMetric,
   statusBadge,
   summarizeByKind,
@@ -272,5 +274,91 @@ describe('net metric transforms', () => {
     expect(
       layoutIcicle(buildIcicleTree(allZero, '', 'net'), 600, 5, ICICLE_ROW_HEIGHT, false).rects
     ).toEqual([]);
+  });
+});
+
+describe('mixed Rust distribution', () => {
+  const [mixed, docs] = toDistributionFiles([
+    {
+      ...prFile('src/lib.rs', 2, 3),
+      patch: `@@ -1,6 +1,5 @@
++fn a() {}
++fn b() {}
+ #[cfg(test)]
+ mod checks {
+-    fn x() {}
+-    fn y() {}
+-    fn z() {}
+  }`,
+    },
+    prFile('docs/notes.md', 4, 0),
+  ]);
+
+  it('projects counts without changing path identity, mutating the input, or retaining inactive files', () => {
+    expect(projectFilesByKinds([mixed, docs], new Set(['code', 'test']))[0]).toBe(mixed);
+    expect(projectFilesByKinds([mixed, docs], new Set())).toEqual([]);
+    const projected = projectFilesByKinds([mixed, docs], new Set(['test']));
+    expect(projected).toEqual([
+      {
+        ...mixed,
+        additions: 0,
+        deletions: 3,
+        byKind: { test: { additions: 0, deletions: 3 } },
+        kind: 'test',
+      },
+    ]);
+    expect(projectFilesByKinds([mixed], new Set(['code']))[0]).toMatchObject({
+      additions: 2,
+      deletions: 0,
+      kind: 'code',
+    });
+    expect(mixed).toMatchObject({ additions: 2, deletions: 3, pathKind: 'code', kind: 'test' });
+  });
+
+  it('credits each kind without double-counting the file in the icicle hierarchy', () => {
+    expect(summarizeByKind([mixed], 'net')).toEqual([
+      { kind: 'code', files: 1, value: 2, additions: 2, deletions: 0, netAdded: 2, netRemoved: 0 },
+      { kind: 'test', files: 1, value: 3, additions: 0, deletions: 3, netAdded: 0, netRemoved: 3 },
+    ]);
+    expect(dominantKindOf(mixed, 'additions')).toBe('code');
+    const tree = buildIcicleTree([mixed], '', 'additions');
+    expect(tree).toMatchObject({ files: 1, value: 2, dominantKind: 'code' });
+    expect(tree.children[0].children[0]).toMatchObject({ file: mixed, dominantKind: 'code' });
+    expect(buildIcicleTree([mixed], '', 'net')).toMatchObject({ files: 1, value: 1 });
+  });
+
+  it('colors an Icicle leaf like Bars when code and test additions tie', () => {
+    const [file] = toDistributionFiles([
+      {
+        ...prFile('lib.rs', 2, 2),
+        patch: `@@ -1,5 +1,5 @@
++fn production() {}
+ #[cfg(test)]
+ mod checks {
+-    fn old() {}
+-    fn obsolete() {}
++    fn replacement() {}
+  }`,
+      },
+    ]);
+    expect(file.byKind).toEqual({
+      code: { additions: 1, deletions: 0 },
+      test: { additions: 1, deletions: 2 },
+    });
+    const barsKind = dominantKindOf(file, 'additions');
+    expect(barsKind).toBe('test');
+    expect(buildIcicleTree([file], '', 'additions').children[0].dominantKind).toBe(barsKind);
+  });
+
+  it('breaks ties by churn and canonical kind order, falling back to the path when empty', () => {
+    const test = { additions: 1, deletions: 2 };
+    expect(
+      dominantKindOf(
+        { pathKind: 'code', byKind: { code: { ...test, deletions: 0 }, test } },
+        'additions'
+      )
+    ).toBe('test');
+    expect(dominantKindOf({ pathKind: 'test', byKind: { test, code: test } }, 'net')).toBe('code');
+    expect(dominantKindOf({ pathKind: 'docs', byKind: {} }, 'total')).toBe('docs');
   });
 });

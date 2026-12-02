@@ -1,7 +1,13 @@
 // Pure transforms for Line Distribution: kind breakdown, directory drill-down normalization,
 // Bars rankings, and dynamic-depth Icicle layout.
 import type { PullRequestFile } from '../github';
-import { changedFileKind, type ChangedFileKind } from './changedFileKind';
+import type { ChangedFileKind } from './changedFileKind';
+import {
+  classifyFileLines,
+  type FileLineClassification,
+  type KindLineCounts,
+  type LineCounts,
+} from './fileLineClassification';
 
 export type DistributionView = 'bars' | 'icicle';
 export type DistributionMetric = 'total' | 'additions' | 'net';
@@ -38,21 +44,18 @@ const emptyTotals = (): Totals => ({
   netAdded: 0,
   netRemoved: 0,
 });
-const addTotals = (target: Totals, file: DistributionFile, value: number) => {
-  const delta = file.additions - file.deletions;
+const addTotals = (target: Totals, counts: LineCounts, value: number) => {
+  const delta = counts.additions - counts.deletions;
   target.files += 1;
-  target.additions += file.additions;
-  target.deletions += file.deletions;
+  target.additions += counts.additions;
+  target.deletions += counts.deletions;
   target.value += value;
   if (delta > 0) target.netAdded += delta;
   else target.netRemoved -= delta;
 };
-export type DistributionFile = Pick<
-  PullRequestFile,
-  'path' | 'status' | 'additions' | 'deletions'
-> & {
-  kind: ChangedFileKind;
-};
+export type DistributionFile = Pick<PullRequestFile, 'path' | 'status'> &
+  LineCounts &
+  FileLineClassification & { kind: ChangedFileKind };
 export type KindSummary = Totals & { kind: ChangedFileKind };
 export type DirectoryRow = Totals & {
   name: string;
@@ -75,10 +78,7 @@ export type IcicleRect = {
   height: number;
 };
 
-export const metricValue = (
-  counts: { additions: number; deletions: number },
-  metric: DistributionMetric
-) =>
+export const metricValue = (counts: LineCounts, metric: DistributionMetric) =>
   metric === 'additions'
     ? counts.additions
     : metric === 'net'
@@ -88,14 +88,67 @@ export const metricValue = (
 export const formatSigned = (delta: number, fmt: Intl.NumberFormat): string =>
   delta > 0 ? `+${fmt.format(delta)}` : delta < 0 ? `-${fmt.format(-delta)}` : fmt.format(0);
 
+export function dominantKindOf(
+  file: Pick<DistributionFile, 'byKind' | 'pathKind'>,
+  metric: DistributionMetric
+): ChangedFileKind {
+  let best = file.pathKind;
+  let bestValue = -1;
+  let bestTotal = -1;
+  for (const kind of DISTRIBUTION_KINDS) {
+    const counts = file.byKind[kind];
+    if (!counts) continue;
+    const value = metricValue(counts, metric);
+    const total = metricValue(counts, 'total');
+    if (value > bestValue || (value === bestValue && total > bestTotal)) {
+      best = kind;
+      bestValue = value;
+      bestTotal = total;
+    }
+  }
+  return best;
+}
+
+export function projectFilesByKinds(
+  files: readonly DistributionFile[],
+  activeKinds: ReadonlySet<ChangedFileKind>
+): DistributionFile[] {
+  return files.flatMap((file) => {
+    const byKind: KindLineCounts = {};
+    let additions = 0;
+    let deletions = 0;
+    let active = 0;
+    let hidden = 0;
+    for (const kind of DISTRIBUTION_KINDS) {
+      const counts = file.byKind[kind];
+      if (!counts) continue;
+      if (activeKinds.has(kind)) {
+        byKind[kind] = counts;
+        additions += counts.additions;
+        deletions += counts.deletions;
+        active++;
+      } else hidden++;
+    }
+    if (!active) return [];
+    if (!hidden) return [file];
+    const kind = dominantKindOf({ byKind, pathKind: file.pathKind }, 'total');
+    return [{ ...file, byKind, additions, deletions, kind }];
+  });
+}
+
 export const toDistributionFiles = (files: readonly PullRequestFile[]): DistributionFile[] =>
-  files.map(({ path, status, additions, deletions }) => ({
-    path,
-    status,
-    additions,
-    deletions,
-    kind: changedFileKind(path),
-  }));
+  files.map((file) => {
+    const { path, status, additions, deletions } = file;
+    const classification = classifyFileLines(file);
+    return {
+      path,
+      status,
+      additions,
+      deletions,
+      ...classification,
+      kind: dominantKindOf(classification, 'total'),
+    };
+  });
 
 /** Formats `part / total` as a compact percentage, returning `'0%'` when `total <= 0`. */
 export function formatShare(part: number, total: number): string {
@@ -112,9 +165,13 @@ export function summarizeByKind(
 ): KindSummary[] {
   const byKind = new Map<ChangedFileKind, KindSummary>();
   for (const file of files) {
-    const entry = byKind.get(file.kind) ?? { kind: file.kind, ...emptyTotals() };
-    addTotals(entry, file, metricValue(file, metric));
-    byKind.set(file.kind, entry);
+    for (const kind of DISTRIBUTION_KINDS) {
+      const counts = file.byKind[kind];
+      if (!counts) continue;
+      const entry = byKind.get(kind) ?? { kind, ...emptyTotals() };
+      addTotals(entry, counts, metricValue(counts, metric));
+      byKind.set(kind, entry);
+    }
   }
   return DISTRIBUTION_KINDS.flatMap((kind) => (byKind.has(kind) ? [byKind.get(kind)!] : []));
 }
@@ -254,8 +311,12 @@ export function buildIcicleTree(
   });
   const add = (node: Draft, file: DistributionFile, value: number) => {
     addTotals(node, file, value);
-    node.kindValues[file.kind] += value;
-    node.kindFiles[file.kind] += 1;
+    for (const kind of DISTRIBUTION_KINDS) {
+      const counts = file.byKind[kind];
+      if (!counts) continue;
+      node.kindValues[kind] += metricValue(counts, metric);
+      node.kindFiles[kind] += 1;
+    }
   };
   const root = make(dirPrefix, dirPrefix, null);
   for (const file of files) {
@@ -282,9 +343,9 @@ export function buildIcicleTree(
   }
   const finalize = ({ kindValues, kindFiles, children, ...base }: Draft): IcicleNode => {
     const weights = base.value > 0 ? kindValues : kindFiles;
-    const dominantKind = DISTRIBUTION_KINDS.reduce((best, k) =>
-      weights[k] > weights[best] ? k : best
-    );
+    const dominantKind = base.file
+      ? dominantKindOf(base.file, metric)
+      : DISTRIBUTION_KINDS.reduce((best, k) => (weights[k] > weights[best] ? k : best));
     return {
       ...base,
       dominantKind,

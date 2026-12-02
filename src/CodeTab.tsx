@@ -86,6 +86,7 @@ import {
   activeKindsFrom,
   canHideKind,
   normalizeDirPrefix,
+  projectFilesByKinds,
   summarizeByKind,
   toDistributionFiles,
 } from './diff/lineDistribution.logic';
@@ -538,10 +539,6 @@ export function CodeTab({
     () => new Map(parsedFiles.map((file) => [resolveFileDiffPath(file), file])),
     [parsedFiles]
   );
-  const testPaths = useMemo(
-    () => new Set((viewFiles ?? []).map((file) => file.path).filter(isTestFile)),
-    [viewFiles]
-  );
   const sourceByPath = useMemo(
     () => new Map(viewFiles?.map((file) => [file.path, file])),
     [viewFiles]
@@ -563,6 +560,10 @@ export function CodeTab({
     [preparedFiles]
   );
   const distributionFiles = useMemo(() => toDistributionFiles(viewFiles ?? []), [viewFiles]);
+  const testPaths = useMemo(
+    () => new Set((viewFiles ?? []).map((file) => file.path).filter(isTestFile)),
+    [viewFiles]
+  );
   const presentKinds = useMemo(
     () => summarizeByKind(distributionFiles, 'total').map((entry) => entry.kind),
     [distributionFiles]
@@ -583,7 +584,7 @@ export function CodeTab({
     [presentKinds, hideTests, hiddenNonTestKinds]
   );
   const kindFilteredFiles = useMemo(
-    () => distributionFiles.filter((file) => activeKinds.has(file.kind)),
+    () => projectFilesByKinds(distributionFiles, activeKinds),
     [distributionFiles, activeKinds]
   );
   const dirPrefix = useMemo(
@@ -623,13 +624,25 @@ export function CodeTab({
         : kindFilteredFiles,
     [kindFilteredFiles, dirPrefix]
   );
-  const includedPaths = useMemo(
-    () =>
-      hideTests || hasDistributionFilter
-        ? new Set(scopedDistributionFiles.map((file) => file.path))
-        : null,
-    [hideTests, hasDistributionFilter, scopedDistributionFiles]
-  );
+  const includedPaths = useMemo(() => {
+    if (!hideTests && !hasDistributionFilter) return null;
+    const paths = new Set(scopedDistributionFiles.map((file) => file.path));
+    for (const file of distributionFiles) {
+      const pathKindHidden =
+        file.pathKind === 'test' ? hideTests : hiddenNonTestKinds.has(file.pathKind);
+      if (!pathKindHidden && (!dirPrefix || file.path.startsWith(dirPrefix))) {
+        paths.add(file.path);
+      }
+    }
+    return paths;
+  }, [
+    hideTests,
+    hasDistributionFilter,
+    scopedDistributionFiles,
+    distributionFiles,
+    hiddenNonTestKinds,
+    dirPrefix,
+  ]);
   const shownDiffs = useMemo(
     () =>
       includedPaths

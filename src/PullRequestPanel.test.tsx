@@ -623,6 +623,25 @@ describe('PullRequestPanel', () => {
       expect((layer as HTMLElement | null)?.style.pointerEvents).toBe('none');
     });
 
+    it('splits code and inline Rust tests from the same file in the header tooltip', async () => {
+      serve(withHead({ additions: 3, deletions: 1, changed_files: 1 }), {
+        files: [
+          {
+            filename: 'src/lib.rs',
+            status: 'modified',
+            additions: 3,
+            deletions: 1,
+            patch: '@@ -1 +1,3 @@\n-fn old() {}\n+fn new() {}\n+#[cfg(test)]\n+mod checks {}',
+          },
+        ],
+      });
+      const view = await show();
+      const stat = await view.findByRole('button', { name: /^Lines changed/ });
+      await act(async () => stat.focus());
+      await view.findByText('Total');
+      expect(view.getByRole('tooltip').textContent).toBe('Code+1-1Tests+2-0Total+3-1');
+    });
+
     it('keeps CI checks in the tab bar across all tabs and keeps Timeline counts/order inside Timeline', async () => {
       const review = (id: number, login: string, state: string, commit: string) => ({
         id,

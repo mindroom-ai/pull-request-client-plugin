@@ -1,11 +1,12 @@
 // Ported from T3 Code (https://github.com/pingdotgg/t3code, apps/web/src/components/pullRequest/PullRequestChangeBreakdownStat.tsx at 8ab427c6), MIT, Copyright (c) 2026 T3 Tools Inc. See NOTICE.
 // The header's `+/-` stat, with a popover that splits the lines into code, tests, generated files
 // and docs. The files load on first focus or hover unless the Code tab already has them.
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { RectCords } from 'folds';
 import { usePluginTranslation } from '@mindroom/client-sdk/core';
 import { Menu, PopOut } from '@mindroom/client-sdk/ui';
-import { changedFileKind, type ChangedFileKind } from '../diff/changedFileKind';
+import type { ChangedFileKind } from '../diff/changedFileKind';
+import { classifyFileLines, type LineCounts } from '../diff/fileLineClassification';
 import type { PullRequestFile, PullRequestRef } from '../github';
 import { PullRequestDiffStat } from '../presentation';
 import { usePullRequestFiles } from '../queries';
@@ -13,20 +14,20 @@ import { pluginRootStyle } from '../theme';
 
 const KINDS: readonly ChangedFileKind[] = ['code', 'test', 'generated', 'docs'];
 
-type Lines = { additions: number; deletions: number };
-
-/** The added and deleted lines of the files, summed by the kind their path says they are. */
-export function changeBreakdown(files: PullRequestFile[]): Record<ChangedFileKind, Lines> {
-  const breakdown: Record<ChangedFileKind, Lines> = {
+/** The added and deleted lines of the files, summed by kind. */
+export function changeBreakdown(files: PullRequestFile[]): Record<ChangedFileKind, LineCounts> {
+  const breakdown: Record<ChangedFileKind, LineCounts> = {
     code: { additions: 0, deletions: 0 },
     test: { additions: 0, deletions: 0 },
     generated: { additions: 0, deletions: 0 },
     docs: { additions: 0, deletions: 0 },
   };
   for (const file of files) {
-    const lines = breakdown[changedFileKind(file.path)];
-    lines.additions += file.additions;
-    lines.deletions += file.deletions;
+    for (const [kind, counts] of Object.entries(classifyFileLines(file).byKind)) {
+      const lines = breakdown[kind as ChangedFileKind];
+      lines.additions += counts.additions;
+      lines.deletions += counts.deletions;
+    }
   }
   return breakdown;
 }
@@ -70,12 +71,12 @@ export function ChangeBreakdownStat({
       doc.removeEventListener('keydown', onKeyDown);
     };
   }, [isOpen]);
+  const rows = useMemo(() => (query.data ? changeBreakdown(query.data) : undefined), [query.data]);
   if (additions === 0 && deletions === 0) return null;
   const open = (element: HTMLElement) => {
     setRequested(true);
     setAnchor(element.getBoundingClientRect());
   };
-  const rows = query.data ? changeBreakdown(query.data) : undefined;
   const label = t('breakdown.label', { additions, deletions });
   return (
     <>
@@ -144,7 +145,7 @@ export function ChangeBreakdownStat({
   );
 }
 
-function Row({ label, lines }: { label: string; lines: Lines }) {
+function Row({ label, lines }: { label: string; lines: LineCounts }) {
   return (
     <>
       <span>{label}</span>

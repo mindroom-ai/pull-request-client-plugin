@@ -2792,6 +2792,83 @@ describe('CodeTab', () => {
       }
     });
 
+    it('filters kind counts in a mixed-only Rust PR without removing the diff', async () => {
+      const path = 'src/lib.rs';
+      const tab = await show({
+        files: [
+          file({
+            path,
+            additions: 3,
+            patch: '@@ -1 +1,3 @@\n-fn old() {}\n+fn new() {}\n+#[cfg(test)]\n+mod checks {}',
+          }),
+        ],
+      });
+      await click(tab.getByRole('button', { name: 'Line distribution' }));
+      const tests = tab.getByRole('button', { name: /Tests\s*50%/ });
+      const originalDiff = itemOf(path)?.fileDiff;
+      expect(originalDiff).toBeTruthy();
+      expect(tab.getByText('1 file · 4 lines')).toBeTruthy();
+      expect(tab.queryByRole('button', { name: 'Hide test files' })).toBeNull();
+
+      await click(tests);
+      expect(tests.getAttribute('aria-pressed')).toBe('false');
+      expect(tab.getByText('1 file · 2 lines')).toBeTruthy();
+      expect(itemOf(path)?.fileDiff).toBe(originalDiff);
+      expect(tab.queryByText(/test file hidden/)).toBeNull();
+      await click(tests);
+      expect(tab.getByText('1 file · 4 lines')).toBeTruthy();
+
+      await click(tab.getByRole('button', { name: /Code\s*50%/ }));
+      expect(tab.getByText('1 file · 2 lines')).toBeTruthy();
+      expect(itemOf(path)?.fileDiff).toBe(originalDiff);
+      await click(tab.getByRole('button', { name: /lib\.rs/ }));
+      expect(view.scrollTo).toHaveBeenCalledWith({ type: 'item', id: path, align: 'start' });
+    });
+
+    it('keeps the sole Tests chip active for inline-only Rust changes', async () => {
+      const tab = await show({
+        files: [
+          file({
+            path: 'src/lib.rs',
+            patch:
+              '@@ -1,4 +1,4 @@\n #[cfg(test)]\n mod checks {\n-    fn before() {}\n+    fn after() {}\n }',
+          }),
+        ],
+      });
+      await click(tab.getByRole('button', { name: 'Line distribution' }));
+      const testsChip = { name: /Tests\s*100%/ };
+      await click(tab.getByRole('button', testsChip));
+      expect(tab.getByRole('button', testsChip).getAttribute('aria-pressed')).toBe('true');
+      expect(tab.getByText('1 file · 2 lines')).toBeTruthy();
+      expect(tab.queryByText('0 files · 0 lines')).toBeNull();
+    });
+
+    it('hides tests by path but keeps a Rust source diff with only test lines', async () => {
+      const path = 'src/lib.rs';
+      const testPaths = ['src/tests.rs', 'src/main/tests/foo.rs', 'src/app.test.ts'];
+      const tab = await show({
+        files: [
+          file({ path, deletions: 0, patch: '@@ -1 +1,2 @@\n+#[cfg(test)]\n pub fn run() {}' }),
+          ...testPaths.map((path) => file({ path })),
+        ],
+      });
+      await click(tab.getByRole('button', { name: 'Line distribution' }));
+      const tests = tab.getByRole('button', { name: /Tests\s*100%/ });
+      expect(tab.getByText('4 files · 7 lines')).toBeTruthy();
+      const originalDiff = itemOf(path)?.fileDiff;
+      expect(originalDiff).toBeTruthy();
+
+      await click(tab.getByRole('button', { name: 'Hide test files' }));
+      expect(diffNames()).toEqual([path]);
+      expect(itemOf(path)?.fileDiff).toBe(originalDiff);
+      expect(tests.getAttribute('aria-pressed')).toBe('false');
+      expect(tab.getByText('0 files · 0 lines')).toBeTruthy();
+
+      await click(tab.getByRole('button', { name: '3 test files hidden' }));
+      expect(diffNames()).toHaveLength(4);
+      expect(tests.getAttribute('aria-pressed')).toBe('true');
+    });
+
     it('disables the Line distribution toggle with aria-pressed="false" in empty-state PRs', async () => {
       // Test-only PR with Hide tests enabled: disabled, aria-pressed="false", no region rendered.
       const testOnly = await show({
