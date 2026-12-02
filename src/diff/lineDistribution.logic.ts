@@ -347,9 +347,9 @@ export function buildIcicleTree(
   }
   const finalize = ({ kindValues, kindFiles, children, ...base }: Draft): IcicleNode => {
     const weights = base.value > 0 ? kindValues : kindFiles;
-    const dominantKind = DISTRIBUTION_KINDS.reduce((best, k) =>
-      weights[k] > weights[best] ? k : best
-    );
+    const dominantKind = base.file
+      ? dominantKindOf(base.file, metric)
+      : DISTRIBUTION_KINDS.reduce((best, k) => (weights[k] > weights[best] ? k : best));
     return {
       ...base,
       dominantKind,

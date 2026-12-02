@@ -69,6 +69,7 @@ describe('splitRustTestLines', () => {
 #[cfg(not(test))] fn b() {}
 #[cfg(feature = "test")] fn c() {}
 #[cfg(all(any(test, windows), doctest))] fn d() {}
+#[cfg(all(feature = r#", test, x"#))] fn raw() {}
 #[cfg_attr(test, ignore)] fn e() {}
 #![test]
 fn test_starts_with_a_name() {}
@@ -83,6 +84,9 @@ fn test_starts_with_a_name() {}
       String.raw`
 /* #[cfg(test)] /* } */
    #[test] */
+const PROGRAM: &str = r#"
+mod tests {
+"#;
 fn production_raw() {
     let _ = r"#[cfg(test)] {"; // #[test] fn ignored() {}
 }
@@ -176,6 +180,28 @@ fn production() {}
     );
   });
 
+  it('limits an indented inner cfg in a mid-file hunk to its module, including sibling items', () => {
+    const patch = `@@ -2,10 +2,10 @@ mod support {
+     #![cfg(test)]
+${' '}
+     pub fn helper() -> u8 {
+-        1
++        2
+     }
+ }
+${' '}
+ pub fn production() -> u8 {
+-    10
++    20
+ }`;
+    expect(splitRustTestLines(patch, 2, 2)).toEqual({ code: counts(1, 1), test: counts(1, 1) });
+  });
+
+  it('does not infer a file-wide cfg from a column-zero attribute outside the first hunk lines', () => {
+    const patch = '@@ -2,2 +2,2 @@\n #![cfg(test)]\n-fn old() {}\n+fn new() {}';
+    expect(splitRustTestLines(patch, 1, 1)).toEqual({ code: counts(1, 1), test: counts(0) });
+  });
+
   it('preserves a top-level inner cfg per side across hunks and credits omitted changes', () => {
     const patch = `@@ -1 +1,2 @@
 +#![cfg(test)]
@@ -188,8 +214,8 @@ fn production() {}
 
   it('clears open delimiters, comments, strings, attributes, and pending tests after each hunk', () => {
     const patch = `@@ -1 +1 @@ mod tests {
--/* unfinished comment
-+let _ = r#"unfinished raw string
+-    /* unfinished comment
++    let _ = r#"unfinished raw string
 @@ -10 +10 @@
 -#[cfg(
 +#[test]
@@ -199,25 +225,72 @@ fn production() {}
     expect(splitRustTestLines(patch, 3, 3)).toEqual({ code: counts(1, 2), test: counts(2, 1) });
   });
 
-  it.each([
-    'pub(crate) mod tests { // body',
-    'mod codec_tests /* body */',
-    '#[cfg(all(unix, test))]',
-  ])('seeds test scope from a safe hunk hint: %s', (hint) => {
-    const isAttr = hint.startsWith('#');
-    const patch = `@@ -2,2 +2,2 @@ ${hint}
--${isAttr ? 'mod old;' : '    old();'}
-+${isAttr ? 'mod new;' : '    new();'}
- ${isAttr ? 'fn normal() {}' : '}'}`;
+  it.each(['pub(crate) mod tests { // body', 'mod codec_tests /* body */'])(
+    'seeds test scope from a safe hunk hint: %s',
+    (hint) => {
+      const patch = `@@ -2,2 +2,2 @@ ${hint}
+-    old();
++    new();
+-}
++}`;
+      expect(splitRustTestLines(patch, 2, 2)).toEqual({ code: counts(0), test: counts(2, 2) });
+    }
+  );
+
+  it('drops a stale heading at a column-zero doc comment before production code', () => {
+    const patch = `@@ -7,4 +7,4 @@ mod tests {
+ /// Returns the size.
+ ///
+-pub fn size() -> usize { 3 }
++pub fn size() -> usize { 4 }`;
+    expect(splitRustTestLines(patch, 1, 1)).toEqual({ code: counts(1, 1), test: counts(0) });
+  });
+
+  it.each(['     for x in xs {\n', ''])(
+    'keeps a hunk hint after an indented closing brace',
+    (open) => {
+      const patch = `@@ -20,4 +20,5 @@ mod tests {
+${open}     }
++    assert!(!false);`;
+      expect(splitRustTestLines(patch, 1, 0)).toEqual({ code: counts(0), test: counts(1) });
+    }
+  );
+
+  it('ends a hunk hint at a column-zero closing brace', () => {
+    const patch = `@@ -30,4 +30,5 @@ mod tests {
++    assert!(true);
+ }
++pub fn after() {}`;
+    expect(splitRustTestLines(patch, 2, 0)).toEqual({ code: counts(1), test: counts(1) });
+  });
+
+  it('does not carry a test field attribute past an indentation-scoped module', () => {
+    const patch = `@@ -30,4 +30,5 @@ mod tests {
+         #[cfg(test)]
+         mock: bool
+     }
+ }
++pub fn after() {}`;
+    expect(splitRustTestLines(patch, 1, 0)).toEqual({ code: counts(1), test: counts(0) });
+  });
+
+  it('recognizes a source-context test mod even when its cfg attribute is above the hunk', () => {
+    const patch = `@@ -2,5 +2,5 @@
+ mod tests {
+     use super::*;
+${' '}
+-    const INPUT: &str = "v1";
++    const INPUT: &str = "v2";
+ }`;
     expect(splitRustTestLines(patch, 1, 1)).toEqual({ code: counts(0), test: counts(1, 1) });
   });
 
   it('peeks through comments for an Allman brace on each side separately', () => {
     const patch = `@@ -2,5 +2,4 @@ mod tests
- /* possible brace on next line */
+     /* possible brace on next line */
 -{
--fn old_test() {}
-+fn new_test() {}
+-    fn old_test() {}
++    fn new_test() {}
   }
 -fn old_code() {}
 +fn new_code() {}`;
@@ -225,16 +298,19 @@ fn production() {}
   });
 
   it.each([
-    'mod tests;',
+    'mod tests; // out-of-line module',
     'mod testing {',
     'mod test_utils {',
     'fn test_foo() {',
     'fn a() { // #[cfg(test)]',
-  ])('does not assume test scope from an unsafe hunk hint: %s', (hint) => {
-    expect(splitRustTestLines(`@@ -1 +1 @@ ${hint}\n-old();\n+new();`, 1, 1)).toEqual({
-      code: counts(1, 1),
-      test: counts(0),
-    });
+  ])('does not assume test scope from %s in a heading or source line', (hint) => {
+    const expected = { code: counts(1, 1), test: counts(0) };
+    expect(splitRustTestLines(`@@ -1 +1 @@ ${hint}\n-    old();\n+    new();`, 1, 1)).toEqual(
+      expected
+    );
+    expect(splitRustTestLines(`@@ -1,2 +1,2 @@\n ${hint}\n-    old();\n+    new();`, 1, 1)).toEqual(
+      expected
+    );
   });
 
   it('ignores preamble and no-newline markers, handles CRLF, and clamps to API totals', () => {

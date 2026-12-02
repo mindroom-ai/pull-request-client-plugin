@@ -330,6 +330,29 @@ describe('mixed Rust distribution', () => {
     expect(buildIcicleTree([mixed], '', 'net')).toMatchObject({ files: 1, value: 1 });
   });
 
+  it('colors an Icicle leaf like Bars when code and test additions tie', () => {
+    const [file] = toDistributionFiles([
+      {
+        ...prFile('lib.rs', 2, 2),
+        patch: `@@ -1,5 +1,5 @@
++fn production() {}
+ #[cfg(test)]
+ mod checks {
+-    fn old() {}
+-    fn obsolete() {}
++    fn replacement() {}
+  }`,
+      },
+    ]);
+    expect(file.byKind).toEqual({
+      code: { additions: 1, deletions: 0 },
+      test: { additions: 1, deletions: 2 },
+    });
+    const barsKind = dominantKindOf(file, 'additions');
+    expect(barsKind).toBe('test');
+    expect(buildIcicleTree([file], '', 'additions').children[0].dominantKind).toBe(barsKind);
+  });
+
   it('breaks ties by churn and canonical kind order, falling back to the path when empty', () => {
     const test = { additions: 1, deletions: 2 };
     expect(

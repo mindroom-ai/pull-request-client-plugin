@@ -6,7 +6,7 @@ import { changedFileKind, isTestFile } from './changedFileKind';
 describe('changedFileKind', () => {
   it.each([
     ['src/contest.py', 'code'],
-    ['src/test.rs', 'test'],
+    ['src/commands/test.rs', 'code'],
     ['src/tests.rs', 'test'],
     ['src/parser_tests.RS', 'test'],
     ['src/test_utils.rs', 'code'],
