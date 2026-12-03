@@ -3229,9 +3229,13 @@ button.mrpr-thread-menu-item[aria-current='true'] {
   flex-wrap: wrap;
 }
 .mrpr-session-scroll {
-  max-block-size: min(13rem, 23dvh);
+  /* Fit three cards with previews at desktop heights without crowding out the PR tabs. */
+  max-block-size: min(18rem, 36dvh);
   overflow: auto;
   padding: 0.125rem;
+}
+.mrpr-session-row > .mrpr-status {
+  margin-block-start: 0; /* The row's grid gap already spaces the preview and metadata. */
 }
 .mrpr-session-state {
   white-space: nowrap;

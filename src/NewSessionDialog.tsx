@@ -174,7 +174,7 @@ export function NewSessionDialog({
       const response = await client.sendTextMessage(
         roomId,
         null, // A body starting with `$` otherwise looks like a thread ID to the SDK.
-        alreadyLinked ? trimmed : `${url}\n\n${trimmed}`,
+        alreadyLinked ? trimmed : `${trimmed}\n\n${url}`,
         txnId
       );
       eventId = response?.event_id;

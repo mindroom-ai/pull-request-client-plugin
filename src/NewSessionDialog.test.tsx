@@ -168,7 +168,7 @@ describe('New session dialog', () => {
     ]);
   });
 
-  it('sends a trimmed prompt with the PR link, records the Matrix link and opens the desktop thread', async () => {
+  it('sends the trimmed prompt first, appends the PR URL and opens the linked desktop thread', async () => {
     const client = testMatrixClient();
     const target = room(client, 'zephyr', 'Zephyr');
     const { view, send, state, prompt } = await setup(client);
@@ -180,7 +180,7 @@ describe('New session dialog', () => {
     expect(send).toHaveBeenCalledExactlyOnceWith(
       target.roomId,
       null,
-      `${url}\n\nCheck the controller.`,
+      `Check the controller.\n\n${url}`,
       expect.any(String)
     );
     expect(state).toHaveBeenCalledExactlyOnceWith(
@@ -241,7 +241,7 @@ describe('New session dialog', () => {
       expect(send).toHaveBeenCalledExactlyOnceWith(
         target.roomId,
         null,
-        `${url}\n\nReview the fixture.`,
+        `Review the fixture.\n\n${url}`,
         expect.any(String)
       );
       expect(state).not.toHaveBeenCalled();
@@ -280,7 +280,7 @@ describe('New session dialog', () => {
     expect(send).toHaveBeenCalledExactlyOnceWith(
       target.roomId,
       null,
-      `${url}\n\nCompare with ${url}0`,
+      `Compare with ${url}0\n\n${url}`,
       expect.any(String)
     );
     expect(view.queryByRole('dialog')).toBeNull();
@@ -313,7 +313,7 @@ describe('New session dialog', () => {
     expect(send).toHaveBeenCalledExactlyOnceWith(
       other.roomId,
       null,
-      `${url}\n\nKeep my draft.`,
+      `Keep my draft.\n\n${url}`,
       expect.any(String)
     );
   });
