@@ -3108,3 +3108,170 @@ button.mrpr-thread-menu-item[aria-current='true'] {
   padding-inline: 0.375rem;
   font-size: 0.6875rem;
 }
+
+/* Pull Requests rail page. The detail panel has its own scroller below its header. */
+.mrpr-pr-page {
+  display: flex;
+  flex: 1;
+  block-size: 100%;
+  min-block-size: 0;
+  overflow: hidden;
+  background: var(--pr-panel);
+}
+.mrpr-pr-master {
+  box-sizing: border-box;
+  flex: 0 0 clamp(15rem, 42%, 22rem);
+  min-inline-size: 0;
+  overflow: auto;
+  padding: 0 0.75rem 0.75rem;
+  border-inline-end: 0.0625rem solid var(--pr-border);
+}
+.mrpr-pr-page-mobile .mrpr-pr-master {
+  flex: 1;
+  border: 0;
+}
+.mrpr-pr-detail {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+.mrpr-pr-list-header {
+  position: sticky;
+  inset-block-start: 0;
+  display: grid;
+  gap: 0.625rem;
+  padding-block: 1rem 0.75rem;
+  background: var(--pr-panel);
+}
+.mrpr-pr-list-header h1,
+.mrpr-session-card h2,
+.mrpr-session-dialog .mrpr-dialog-title {
+  margin: 0;
+  font-size: 1rem;
+}
+.mrpr-pr-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.mrpr-pr-filters .mrpr-button {
+  border-radius: 2rem;
+}
+.mrpr-pr-filters [aria-pressed='true'],
+.mrpr-pr-row[aria-current='true'] {
+  border-color: var(--pr-primary-container-line);
+  background: var(--pr-surface-subtle);
+}
+.mrpr-pr-row,
+.mrpr-session-row {
+  display: grid;
+  box-sizing: border-box;
+  inline-size: 100%;
+  gap: 0.375rem;
+  padding: 0.625rem 0.75rem;
+  border: 0.0625rem solid var(--pr-border);
+  border-radius: 0.625rem;
+  background: var(--pr-panel);
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: start;
+  cursor: pointer;
+}
+.mrpr-pr-row + .mrpr-pr-row,
+.mrpr-session-row + :is(.mrpr-session-row, .mrpr-button),
+.mrpr-session-scroll > .mrpr-button + .mrpr-session-row {
+  margin-block-start: 0.375rem;
+}
+.mrpr-pr-row:hover,
+.mrpr-session-row:hover {
+  background: var(--pr-hover);
+}
+.mrpr-pr-line,
+.mrpr-pr-ref {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+  gap: 0.375rem;
+}
+.mrpr-pr-line {
+  justify-content: space-between;
+  margin: 0;
+}
+.mrpr-pr-line > :is(.mrpr-icon, .mrpr-diffstat, .mrpr-badge, time, button),
+.mrpr-pr-ref > :is(.mrpr-icon, .mrpr-badge) {
+  flex-shrink: 0;
+}
+.mrpr-pr-back {
+  display: grid;
+  place-items: center;
+  min-block-size: 2rem;
+  margin-inline-end: 0.25rem;
+}
+.mrpr-standalone-tabs {
+  flex: none;
+  background: var(--pr-panel);
+}
+.mrpr-panel-scrolls > .mrpr-panel-body > .mrpr-standalone-tabs {
+  position: sticky;
+  z-index: 3;
+  inset-block-start: 0;
+}
+.mrpr-session-card {
+  margin: 0.25rem 1rem 0.5rem;
+  padding: 0.5rem;
+  border: 0.0625rem solid var(--pr-border);
+  border-radius: 0.75rem;
+  background: var(--pr-surface-subtle);
+}
+.mrpr-session-card > header {
+  margin-block-end: 0.375rem;
+  flex-wrap: wrap;
+}
+.mrpr-session-scroll {
+  max-block-size: min(13rem, 23dvh);
+  overflow: auto;
+  padding: 0.125rem;
+}
+.mrpr-session-state {
+  white-space: nowrap;
+}
+.mrpr-session-dot {
+  flex: none;
+  inline-size: 0.4375rem;
+  block-size: 0.4375rem;
+  border-radius: 50%;
+  background: var(--pr-muted);
+}
+.mrpr-session-dot[data-state='working'] {
+  background: var(--pr-added);
+}
+.mrpr-session-dot[data-state='needsYou'] {
+  background: var(--pr-primary);
+}
+.mrpr-session-dialog {
+  max-block-size: calc(100dvh - 2rem);
+  overflow: auto;
+}
+.mrpr-session-dialog :is(form, label) {
+  display: grid;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+}
+.mrpr-session-dialog form {
+  gap: 0.75rem;
+  margin-block-start: 0.75rem;
+}
+.mrpr-session-dialog .mrpr-input {
+  padding: 0.5rem;
+  background: var(--pr-surface-subtle);
+}
+.mrpr-session-dialog textarea {
+  resize: vertical;
+}
+.mrpr-session-dialog button[type='submit'] {
+  justify-self: end;
+}
+.mrpr-session-dialog :disabled {
+  opacity: 0.55;
+}

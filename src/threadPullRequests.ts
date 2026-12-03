@@ -19,6 +19,12 @@ import { parsePullRequestUrl, type PullRequestRef } from './github';
 export const THREAD_PULL_REQUEST_EVENT_TYPE = 'com.mindroom.thread.pull_request';
 export const THREAD_WORKTREE_EVENT_TYPE = 'com.mindroom.thread.worktree';
 
+declare module 'matrix-js-sdk/lib/@types/event' {
+  interface StateEvents {
+    [THREAD_PULL_REQUEST_EVENT_TYPE]: { url: string; set_at: string };
+  }
+}
+
 export type ThreadPullRequestLink = {
   threadId: string;
   pullRequest: PullRequestRef;
@@ -45,7 +51,8 @@ export type RoomPullRequests = {
 
 const NO_PULL_REQUESTS: readonly PullRequestRef[] = [];
 
-const keyOf = (ref: PullRequestRef) => `${ref.owner}/${ref.repo}#${ref.number}`.toLowerCase();
+export const keyOf = (ref: PullRequestRef) =>
+  `${ref.owner}/${ref.repo}#${ref.number}`.toLowerCase();
 
 /** The link one state event records, or undefined for an unlinked or malformed event. */
 export function parseThreadPullRequestLink(
@@ -256,7 +263,7 @@ export function useThreadPullRequests(
   return { pullRequests, repositories, worktree: worktrees.get(threadId), showWorktreeRepository };
 }
 
-type LinkedThread = Omit<ThreadPullRequestLink, 'pullRequest'> & {
+export type LinkedThread = Omit<ThreadPullRequestLink, 'pullRequest'> & {
   room: Room;
   roomId: string;
   resolved: boolean;
@@ -264,8 +271,14 @@ type LinkedThread = Omit<ThreadPullRequestLink, 'pullRequest'> & {
 
 export type PullRequestLinkedThread = LinkedThread & { isCurrentRoom: boolean };
 
+export type LinkedPullRequestGroup = {
+  key: string;
+  pullRequest: PullRequestRef;
+  threads: readonly LinkedThread[];
+};
+
 function readLinkedThreads(client: MatrixClient) {
-  const index = new Map<string, LinkedThread[]>();
+  const index = new Map<string, LinkedPullRequestGroup & { threads: LinkedThread[] }>();
   for (const room of client.getRooms()) {
     if (room.getMyMembership() !== 'join') continue;
     const events = room.currentState.getStateEvents(THREAD_PULL_REQUEST_EVENT_TYPE);
@@ -282,12 +295,12 @@ function readLinkedThreads(client: MatrixClient) {
         setAt,
         resolved: (resolved ??= getResolvedThreadIds(room)).has(threadId),
       };
-      const entries = index.get(key);
-      if (entries) entries.push(entry);
-      else index.set(key, [entry]);
+      const group = index.get(key);
+      if (group) group.threads.push(entry);
+      else index.set(key, { key, pullRequest, threads: [entry] });
     }
   }
-  return index;
+  return { index, groups: [...index.values()] };
 }
 
 // The client re-emits these events from its rooms, so all surfaces share just one subscription.
@@ -332,6 +345,21 @@ const linkedThreadStateEvents = new Set([
   'm.room.pinned_events',
 ]);
 const linkedThreadStores = new WeakMap<MatrixClient, ReturnType<typeof linkedThreadStore>>();
+function storeFor(client: MatrixClient) {
+  let store = linkedThreadStores.get(client);
+  if (!store) {
+    store = linkedThreadStore(client);
+    linkedThreadStores.set(client, store);
+  }
+  return store;
+}
+
+/** All PRs with at least one thread linked in a joined room. */
+export function useAllLinkedPullRequests(): readonly LinkedPullRequestGroup[] {
+  const { subscribe, getSnapshot } = storeFor(useMatrixClient());
+  return useSyncExternalStore(subscribe, getSnapshot).groups;
+}
+
 const noLinks: readonly PullRequestLinkedThread[] = [];
 const emptyLinkedThreadStore = { getSnapshot: () => undefined, subscribe: () => () => {} };
 
@@ -343,15 +371,10 @@ export function usePullRequestLinkedThreads(
   const client = useMatrixClient();
   const shownThreadId = useShownThread();
   const key = pullRequest && keyOf(pullRequest);
-  let store = linkedThreadStores.get(client);
-  if (key && !store) {
-    store = linkedThreadStore(client);
-    linkedThreadStores.set(client, store);
-  }
-  const { subscribe, getSnapshot } = (key && store) || emptyLinkedThreadStore;
-  const index = useSyncExternalStore(subscribe, getSnapshot);
+  const { subscribe, getSnapshot } = key ? storeFor(client) : emptyLinkedThreadStore;
+  const index = useSyncExternalStore(subscribe, getSnapshot)?.index;
   return useMemo(() => {
-    const links = key ? index?.get(key) : undefined;
+    const links = key ? index?.get(key)?.threads : undefined;
     if (!links) return noLinks;
     const rank = ({ isCurrentRoom, threadId, resolved }: PullRequestLinkedThread) =>
       isCurrentRoom && threadId === shownThreadId ? 0 : resolved ? 3 : isCurrentRoom ? 1 : 2;

@@ -486,7 +486,11 @@ function Files({
   );
 }
 
-type PanelProps = { roomId: string; request?: unknown };
+type PanelProps = {
+  roomId: string;
+  request?: unknown;
+  standalone?: { onBack?: () => void; linkedSessions: ReactNode };
+};
 
 export default function PullRequestPanel(props: PanelProps) {
   return (
@@ -500,19 +504,21 @@ export default function PullRequestPanel(props: PanelProps) {
   );
 }
 
-function Panel({ roomId, request }: PanelProps) {
+function Panel({ roomId, request, standalone }: PanelProps) {
   const t = usePluginTranslation('pull-requests');
   const ref = useMemo(() => readRequest(request), [request]);
   const pullRequestKey = ref ? pullRequestUrl(ref) : '';
-  const linkedThreads = usePullRequestLinkedThreads(ref, roomId);
-  const threadButton = ref && (
+  const inPage = standalone !== undefined;
+  const linkedThreads = usePullRequestLinkedThreads(inPage ? undefined : ref, roomId);
+  const threadButton = !inPage && ref && (
     <PanelLinkedThreadsButton key={pullRequestKey} threads={linkedThreads} />
   );
   // The open thread's pull requests menu marks the item of the pull request the panel shows.
   useEffect(() => {
+    if (inPage) return undefined;
     setShownPullRequest(roomId, ref);
     return () => clearShownPullRequest(roomId, ref);
-  }, [roomId, ref]);
+  }, [inPage, roomId, ref]);
   const query = usePullRequest(ref);
   const { token, forget } = useGitHubToken();
   const { via, unreadable, key: accessKey } = useGitHubAccess();
@@ -607,6 +613,21 @@ function Panel({ roomId, request }: PanelProps) {
   const [barSwapElement, setBarSwapElement] = useState<HTMLSpanElement | null>(null);
   const [barActionsElement, setBarActionsElement] = useState<HTMLSpanElement | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef<HTMLDivElement>(null);
+  // Section headings and focus targets keep clear of the taller sticky stack on the page.
+  useLayoutEffect(() => {
+    const stack = pinnedRef.current;
+    const body = bodyRef.current;
+    if (!stack || !body || typeof ResizeObserver === 'undefined') return undefined;
+    const size = () => body.style.setProperty('--mrpr-tabbar-size', `${stack.offsetHeight}px`);
+    size();
+    const observer = new ResizeObserver(size);
+    observer.observe(stack);
+    return () => {
+      observer.disconnect();
+      body.style.removeProperty('--mrpr-tabbar-size');
+    };
+  }, [inPage]);
   // Summary, Timeline, and empty/loading/error views scroll in `.mrpr-panel-body` below
   // `.mrpr-bar`; the Code tab keeps `.mrpr-panel-body` unscrolling and scrolls inside itself.
   const loaded = Boolean(ref && pr && state);
@@ -615,7 +636,18 @@ function Panel({ roomId, request }: PanelProps) {
     if (!scrolls && bodyRef.current) bodyRef.current.scrollTop = 0;
   }, [scrolls]);
   const frame = usePanelFrame();
-  const framed = frame !== undefined && frame.layout !== 'folded';
+  const framed = !inPage && frame !== undefined && frame.layout !== 'folded';
+  const barActions = loaded ? (
+    <span ref={setBarActionsElement} style={{ display: 'contents' }} />
+  ) : null;
+  const tabBar =
+    pr && state && ref ? (
+      <TabBar
+        value={tab}
+        onChange={setTab}
+        end={<ChecksStatusLine pullRequest={pr} pullRequestRef={ref} />}
+      />
+    ) : null;
   const panelClassName = [
     'mrpr-root mrpr-panel',
     scrolls ? 'mrpr-panel-scrolls' : undefined,
@@ -638,16 +670,30 @@ function Panel({ roomId, request }: PanelProps) {
     >
       <PanelTokenFormContext.Provider value={tokenForm.context}>
         <div className="mrpr-crumbs mrpr-bar">
+          {standalone?.onBack && (
+            <button
+              type="button"
+              className="mrpr-button mrpr-pr-back"
+              aria-label={t('prPage.back')}
+              onClick={standalone.onBack}
+            >
+              <ArrowLeft aria-hidden className="mrpr-button-icon mrpr-arrow-back" />
+            </button>
+          )}
           {loaded ? (
             <span ref={setBarSwapElement} className="mrpr-bar-swap" />
           ) : (
             <h2 className="mrpr-bar-label mrpr-truncate">{t('panelLabel')}</h2>
           )}
           {/* The linked-thread trigger stays mounted while Header fills the loaded-only slots. */}
-          <PanelControlPill>
-            {threadButton}
-            {loaded ? <span ref={setBarActionsElement} style={{ display: 'contents' }} /> : null}
-          </PanelControlPill>
+          {inPage ? (
+            <span className="mrpr-bar-end">{barActions}</span>
+          ) : (
+            <PanelControlPill>
+              {threadButton}
+              {barActions}
+            </PanelControlPill>
+          )}
         </div>
         <div ref={bodyRef} className="mrpr-panel-body">
           <RemovedTokenNote className="mrpr-status mrpr-panel-removed" />
@@ -705,13 +751,15 @@ function Panel({ roomId, request }: PanelProps) {
               />
             </div>
           ) : null}
+          {standalone && (
+            <div className="mrpr-standalone-tabs" ref={pinnedRef}>
+              {standalone.linkedSessions}
+              {tabBar}
+            </div>
+          )}
           {pr && state && ref ? (
             <>
-              <TabBar
-                value={tab}
-                onChange={setTab}
-                end={<ChecksStatusLine pullRequest={pr} pullRequestRef={ref} />}
-              />
+              {!inPage && tabBar}
               <div
                 className={tab === 'code' ? 'mrpr-tabpanel mrpr-tabpanel-code' : 'mrpr-tabpanel'}
                 role="tabpanel"
@@ -723,7 +771,14 @@ function Panel({ roomId, request }: PanelProps) {
                     pullRequest={pr}
                     pullRequestRef={ref}
                     linkedThreads={
-                      <LinkedThreads key={pullRequestKey} threads={linkedThreads} fromPanel chips />
+                      inPage ? null : (
+                        <LinkedThreads
+                          key={pullRequestKey}
+                          threads={linkedThreads}
+                          fromPanel
+                          chips
+                        />
+                      )
                     }
                   />
                 ) : tab === 'timeline' ? (

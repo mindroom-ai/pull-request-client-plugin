@@ -3,6 +3,13 @@ import { parsePullRequestUrl } from './github';
 import plugin from './index';
 
 describe('plugin', () => {
+  it('opens the pull requests page and its details from one rail tab', () => {
+    expect(plugin.railTabs).toMatchObject([
+      { id: 'pull-requests', label: 'railLabel', path: '', useState: expect.any(Function) },
+    ]);
+    expect(plugin.pages?.map(({ path }) => path)).toEqual(['', ':owner/:repo/:number']);
+  });
+
   it("a pull request link opens the pull-request panel with the card's request", () => {
     const sidePanel = plugin.messageLinks?.[0]?.sidePanel;
     expect(sidePanel?.id).toBe('pull-request');

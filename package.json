@@ -6,7 +6,7 @@
   "license": "MIT",
   "mindroomClientPlugin": {
     "id": "pull-requests",
-    "apiVersion": 72,
+    "apiVersion": 75,
     "entry": "./src/index.tsx"
   },
   "scripts": {
@@ -24,6 +24,7 @@
     "folds": "*",
     "react": "*",
     "react-dom": "*",
-    "react-i18next": "*"
+    "react-i18next": "*",
+    "react-router-dom": "*"
   }
 }
