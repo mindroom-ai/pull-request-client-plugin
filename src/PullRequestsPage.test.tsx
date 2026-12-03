@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { Suspense } from 'react';
-import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigationType,
+  useParams,
+} from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ThreadStatus } from '@mindroom/client-sdk/room';
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
@@ -109,9 +116,14 @@ function Page({ kind }: { kind: number }) {
 }
 function Probe() {
   const path = useLocation().pathname;
+  const navigationType = useNavigationType();
   const shown = useShownPullRequest(activeRoom);
   return (
-    <output aria-label="Current route" data-shown-pr={shown?.number}>
+    <output
+      aria-label="Current route"
+      data-shown-pr={shown?.number}
+      data-navigation-type={navigationType}
+    >
       {path}
     </output>
   );
@@ -224,6 +236,60 @@ describe('Pull Requests page', () => {
     expect(view.getByRole('button', { name: /widgets #43/ })).toBeTruthy();
   });
 
+  it('keeps the open PR and its room while live activity reorders the list', async () => {
+    const data = fixture();
+    data.link(data.nursery, '$Second motor session', 42, '2026-09-01T00:00:00Z');
+    const shop = githubServer(github, undefined, 'https://workshop.example.org');
+    const nursery = githubServer(github, undefined, 'https://nursery.example.org');
+    servers.set(activeRoom, shop.server);
+    servers.set(otherRoom, nursery.server);
+    const { view, refresh } = await setup(data);
+    await view.findByRole('heading', { name: 'Tune the motor controller' });
+    await click(view.getByRole('button', { name: '+ New session' }));
+    const prompt = view.getByRole('textbox', { name: 'Prompt' });
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+        prompt,
+        'Keep the draft.'
+      );
+      prompt.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    activity(otherRoom, '$Second motor session', 'idle', { lastActivityTs: Date.UTC(2026, 9, 5) });
+    activity(otherRoom, '$Inspect the bearings', 'working', {
+      lastActivityTs: Date.UTC(2026, 9, 6),
+    });
+    await act(async () => refresh());
+    const rows = view.getAllByRole('button', { name: /widgets #\d+/ });
+    expect(rows[0]?.textContent).toContain('#43');
+    expect(rows[1]?.getAttribute('aria-current')).toBe('true');
+    expect(view.getByRole('textbox', { name: 'Prompt' })).toBe(prompt);
+    expect((prompt as HTMLTextAreaElement).value).toBe('Keep the draft.');
+    expect(nursery.githubRequests().map(({ path }) => path)).not.toContain(
+      '/repos/acme/widgets/pulls/42'
+    );
+    await click(view.getByRole('button', { name: 'Close' }));
+    await act(async () => data.workshop.updateMyMembership('leave'));
+    await vi.waitFor(() =>
+      expect(nursery.githubRequests().map(({ path }) => path)).toContain(
+        '/repos/acme/widgets/pulls/42'
+      )
+    );
+    expect(view.getByRole('button', { name: /widgets #42/ }).getAttribute('aria-current')).toBe(
+      'true'
+    );
+  });
+
+  it('explains status filters with unloaded GitHub metadata without fetching on the mobile list', async () => {
+    const { view } = await setup(fixture(), root, 'Mobile');
+    await click(view.getByRole('button', { name: 'Merged' }));
+    expect(view.getByText('No pull requests match your filters')).toBeTruthy();
+    expect(view.getByText(/haven’t been loaded from GitHub yet/)).toBeTruthy();
+    expect(prReads()).toEqual([]);
+    await click(view.getByRole('button', { name: 'All' }));
+    expect(view.getByRole('button', { name: /widgets #43/ })).toBeTruthy();
+    expect(view.queryByText(/haven’t been loaded from GitHub yet/)).toBeNull();
+  });
+
   it('uses live activity then link time and PR key to order non-working sessions', async () => {
     const data = fixture({ linked: false });
     data.link(data.workshop, '$First link', 43);
@@ -259,6 +325,7 @@ describe('Pull Requests page', () => {
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(linked.textContent).toContain('Checking the new gear');
+    expect(view.queryByText('Threads', { exact: true })).toBeNull();
     for (const status of ['Working', 'Needs you', 'Later', 'Idle', 'Open'])
       expect(linked.textContent).toContain(status);
     expect(view.queryByRole('button', { name: /Old investigation/ })).toBeNull();
@@ -285,6 +352,9 @@ describe('Pull Requests page', () => {
     expect(navigate).toHaveBeenCalledWith(activeRoom, '$Tune the motor', undefined);
     await click(view.getByRole('button', { name: 'Back to Pull Requests' }));
     expect(view.getByLabelText('Current route').textContent).toBe(root);
+    expect(view.getByLabelText('Current route').getAttribute('data-navigation-type')).toBe(
+      'REPLACE'
+    );
     expect(view.getByRole('heading', { name: 'Pull Requests' })).toBeTruthy();
   });
 

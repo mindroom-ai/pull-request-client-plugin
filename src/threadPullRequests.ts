@@ -8,6 +8,7 @@ import { useMatrixClient } from '@mindroom/client-sdk/matrix';
 import { getResolvedThreadIds, useShownThread } from '@mindroom/client-sdk/room';
 import {
   ClientEvent,
+  EventType,
   RoomEvent,
   RoomStateEvent,
   type MatrixClient,
@@ -21,7 +22,7 @@ export const THREAD_WORKTREE_EVENT_TYPE = 'com.mindroom.thread.worktree';
 
 declare module 'matrix-js-sdk/lib/@types/event' {
   interface StateEvents {
-    [THREAD_PULL_REQUEST_EVENT_TYPE]: { url: string; set_at: string };
+    [THREAD_PULL_REQUEST_EVENT_TYPE]: { url: string; set_at: string; set_by: string };
   }
 }
 
@@ -303,37 +304,57 @@ function readLinkedThreads(client: MatrixClient) {
   return { index, groups: [...index.values()] };
 }
 
+export const isWritableSessionRoom = (room: Room) =>
+  room.getMyMembership() === 'join' && !room.isSpaceRoom() && room.maySendMessage();
+
 // The client re-emits these events from its rooms, so all surfaces share just one subscription.
 function linkedThreadStore(client: MatrixClient) {
   let snapshot: ReturnType<typeof readLinkedThreads> | undefined;
+  let writableRooms: readonly Room[] | undefined;
   const listeners = new Set<() => void>();
+  const notify = () => listeners.forEach((listener) => listener());
   const invalidate = () => {
     snapshot = undefined;
-    listeners.forEach((listener) => listener());
+    notify();
+  };
+  const onRoom = () => {
+    writableRooms = undefined;
+    invalidate();
   };
   const onState = (event: MatrixEvent) => {
-    if (linkedThreadStateEvents.has(event.getType())) invalidate();
+    const type = event.getType();
+    if (
+      type === EventType.RoomPowerLevels ||
+      type === EventType.RoomCreate ||
+      type === EventType.RoomEncryption
+    ) {
+      writableRooms = undefined;
+      notify();
+    } else if (linkedThreadStateEvents.has(type)) invalidate();
   };
   return {
     getSnapshot: () => (snapshot ??= readLinkedThreads(client)),
+    getWritableRooms: () => (writableRooms ??= client.getRooms().filter(isWritableSessionRoom)),
     subscribe(notify: () => void) {
       if (!listeners.size) {
         // Catch state changes between the initial render and subscription, including redactions.
         snapshot = undefined;
+        writableRooms = undefined;
         client.on(RoomStateEvent.Events, onState);
-        client.on(ClientEvent.Room, invalidate);
-        client.on(RoomEvent.MyMembership, invalidate);
-        client.on(RoomEvent.Name, invalidate);
+        client.on(ClientEvent.Room, onRoom);
+        client.on(RoomEvent.MyMembership, onRoom);
+        client.on(RoomEvent.Name, onRoom);
       }
       listeners.add(notify);
       return () => {
         listeners.delete(notify);
         if (listeners.size) return;
         client.off(RoomStateEvent.Events, onState);
-        client.off(ClientEvent.Room, invalidate);
-        client.off(RoomEvent.MyMembership, invalidate);
-        client.off(RoomEvent.Name, invalidate);
+        client.off(ClientEvent.Room, onRoom);
+        client.off(RoomEvent.MyMembership, onRoom);
+        client.off(RoomEvent.Name, onRoom);
         snapshot = undefined;
+        writableRooms = undefined;
       };
     },
   };
@@ -358,6 +379,12 @@ function storeFor(client: MatrixClient) {
 export function useAllLinkedPullRequests(): readonly LinkedPullRequestGroup[] {
   const { subscribe, getSnapshot } = storeFor(useMatrixClient());
   return useSyncExternalStore(subscribe, getSnapshot).groups;
+}
+
+/** Eligible rooms and their current state-event permissions share the link index's listeners. */
+export function useWritableSessionRooms(): readonly Room[] {
+  const { subscribe, getWritableRooms } = storeFor(useMatrixClient());
+  return useSyncExternalStore(subscribe, getWritableRooms);
 }
 
 const noLinks: readonly PullRequestLinkedThread[] = [];

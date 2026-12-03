@@ -37,7 +37,8 @@ function routePullRequest({ owner, repo, number }: PluginPageProps['params']) {
 
 type MetadataReporter = (key: string, pr: PullRequest | undefined) => void;
 
-/** Reports cache updates before paint so filters and the default selection agree with the rows. */
+// Auth and its cache key are scoped to each room provider. The parent needs their answers
+// before paint to apply one filter and keep one selection across those independent providers.
 function ReadMetadata({
   group,
   report,
@@ -171,29 +172,37 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
   const [search, setSearch] = useState('');
   const [state, setState] = useState<'all' | PullRequestStateKey>('all');
   const [active, setActive] = useState(false);
+  const [open, setOpen] = useState<{ key?: string; roomId: string }>({ roomId: '' });
   const rows = useRows(groups, metadata);
   const filter = search.trim().toLowerCase();
-  const filtered = rows.filter(
-    ({ group, pr, roomNames, active: running }) =>
-      (!active || running) &&
-      (state === 'all' || (pr && resolvePullRequestState(pr).key === state)) &&
-      (!filter ||
-        [
-          group.key,
-          `${group.pullRequest.owner}/${group.pullRequest.repo} #${group.pullRequest.number}`,
-          pr?.title,
-          pr?.headRef,
-          ...roomNames,
-        ].some((text) => text?.toLowerCase().includes(filter)))
-  );
+  const matches = ({ group, pr, roomNames }: Row) =>
+    (state === 'all' || (pr && resolvePullRequestState(pr).key === state)) &&
+    (!filter ||
+      [
+        group.key,
+        `${group.pullRequest.owner}/${group.pullRequest.repo} #${group.pullRequest.number}`,
+        pr?.title,
+        pr?.headRef,
+        ...roomNames,
+      ].some((text) => text?.toLowerCase().includes(filter)));
+  const candidates = active ? rows.filter((row) => row.active) : rows;
+  const filtered = candidates.filter(matches);
+  const filtersHideUnloaded = candidates.some((row) => !row.pr && !matches(row));
   const route = routePullRequest(params);
-  const selectedKey = route && keyOf(route);
-  const selected = selectedKey
-    ? rows.find(({ group }) => group.key === selectedKey)
+  const routeKey = route && keyOf(route);
+  const selected = routeKey
+    ? rows.find(({ group }) => group.key === routeKey)
     : mobile
       ? undefined
-      : filtered[0];
+      : (filtered.find(({ group }) => group.key === open.key) ?? filtered[0]);
   const prRef = selected?.group.pullRequest ?? route;
+  const openKey = routeKey ?? selected?.group.key;
+  // Live order can change without changing what the person is looking at or its auth scope.
+  const roomId =
+    open.key === openKey && selected?.group.threads.some((entry) => entry.roomId === open.roomId)
+      ? open.roomId
+      : (selected?.latest?.entry.roomId ?? '');
+  if (open.key !== openKey || open.roomId !== roomId) setOpen({ key: openKey, roomId });
   const showList = !mobile || !route;
   const showOwner = new Set(groups.map(({ pullRequest }) => pullRequest.owner)).size > 1;
   const hasClosed = rows.some(({ pr }) => pr && resolvePullRequestState(pr).key === 'closed');
@@ -206,7 +215,10 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
       {showList && (
         <section className="mrpr-pr-master" aria-label={t('railLabel')}>
           {rows.map(({ group, latest }) => (
-            <RoomGitHub key={group.key} roomId={latest?.entry.roomId ?? ''}>
+            <RoomGitHub
+              key={group.key}
+              roomId={group.key === openKey ? roomId : (latest?.entry.roomId ?? '')}
+            >
               <ReadMetadata group={group} report={report} />
             </RoomGitHub>
           ))}
@@ -246,6 +258,7 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
                 {t('prPage.active')}
               </button>
             </div>
+            {filtersHideUnloaded && <p className="mrpr-status">{t('prPage.unloaded')}</p>}
           </header>
           {filtered.map((row) => (
             <PRListCard
@@ -282,10 +295,10 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
         <div className="mrpr-pr-detail">
           <PullRequestPanel
             key={keyOf(prRef)}
-            roomId={selected?.latest?.entry.roomId ?? ''}
+            roomId={roomId}
             request={prRef}
             standalone={{
-              onBack: mobile ? () => navigate(pathFor()) : undefined,
+              onBack: mobile ? () => navigate(pathFor(), { replace: true }) : undefined,
               linkedSessions: (
                 <LinkedSessions pullRequest={prRef} sessions={selected?.sessions ?? []} />
               ),

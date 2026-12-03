@@ -376,12 +376,14 @@ export function SummaryTab({
             </span>
           </MetaRow>
         ) : null}
-        <MetaRow
-          icon={<MessageSquare aria-hidden className="mrpr-icon" />}
-          label={t('linkedThreads.meta')}
-        >
-          {linkedThreads}
-        </MetaRow>
+        {linkedThreads != null && (
+          <MetaRow
+            icon={<MessageSquare aria-hidden className="mrpr-icon" />}
+            label={t('linkedThreads.meta')}
+          >
+            {linkedThreads}
+          </MetaRow>
+        )}
       </section>
 
       <Section title={t('summary.description')} keepMounted>

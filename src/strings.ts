@@ -9,6 +9,8 @@ export const en = {
     back: 'Back to Pull Requests',
     none: 'Once a pull request is linked in any MindRoom thread, it will appear here.',
     noMatches: 'No pull requests match your filters',
+    unloaded:
+      'Some pull requests haven’t been loaded from GitHub yet and may be missing from these results.',
     clear: 'Clear filters',
     sessionCount_one: '{{count}} session',
     sessionCount_other: '{{count}} sessions',
@@ -31,6 +33,9 @@ export const en = {
     close: 'Close',
     room: 'Room',
     linkedRoom: '{{name}} (linked)',
+    chooseRoom: 'Choose a room',
+    roomUnavailable: 'This room is no longer writable. Choose another room to continue.',
+    messageLinkOnly: 'The PR link will be shared in the message.',
     noRooms: 'No joined rooms where you can send messages.',
     prompt: 'Prompt',
     start: 'Start session',

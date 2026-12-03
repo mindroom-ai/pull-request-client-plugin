@@ -6,7 +6,7 @@ import { usePluginTranslation } from '@mindroom/client-sdk/core';
 import { useMatrixClient } from '@mindroom/client-sdk/matrix';
 import { useThreadStatuses } from '@mindroom/client-sdk/room';
 import { Dialog } from '@mindroom/client-sdk/ui';
-import type { Room } from 'matrix-js-sdk';
+import { EventStatus, type MatrixClient, type Room } from 'matrix-js-sdk';
 import { pullRequestUrl, type PullRequestRef } from './github';
 import {
   describeSession,
@@ -14,14 +14,31 @@ import {
   useOpenPullRequestSession,
 } from './pullRequestSessions';
 import {
+  isWritableSessionRoom,
   keyOf,
   THREAD_PULL_REQUEST_EVENT_TYPE,
   useAllLinkedPullRequests,
+  useWritableSessionRooms,
 } from './threadPullRequests';
 import { pluginRootStyle } from './theme';
 
-const writable = (room: Room) =>
-  room.getMyMembership() === 'join' && !room.isSpaceRoom() && room.maySendMessage();
+const canLink = (room: Room, userId: string) =>
+  room.currentState.maySendStateEvent(THREAD_PULL_REQUEST_EVENT_TYPE, userId);
+
+async function recordLink(client: MatrixClient, room: Room, eventId: string, pr: PullRequestRef) {
+  try {
+    const userId = client.getSafeUserId();
+    if (!canLink(room, userId)) return;
+    await client.sendStateEvent(
+      room.roomId,
+      THREAD_PULL_REQUEST_EVENT_TYPE,
+      { url: pullRequestUrl(pr), set_at: new Date().toISOString(), set_by: userId },
+      JSON.stringify([eventId, keyOf(pr)])
+    );
+  } catch {
+    // The URL is already in the sent message, even if recording the link fails.
+  }
+}
 
 export function NewSessionDialog({
   pullRequest,
@@ -54,21 +71,18 @@ export function NewSessionDialog({
   );
   const priorities = new Map(ranked.map((id, i) => [id, i]));
   const priority = (id: string) => priorities.get(id) ?? ranked.length + Number(!sameRepo.has(id));
-  const rooms = client
-    .getRooms()
-    .filter(writable)
-    .sort(
-      (a, b) =>
-        priority(a.roomId) - priority(b.roomId) ||
-        a.name.localeCompare(b.name) ||
-        a.roomId.localeCompare(b.roomId)
-    );
+  const rooms = [...useWritableSessionRooms()].sort(
+    (a, b) =>
+      priority(a.roomId) - priority(b.roomId) ||
+      a.name.localeCompare(b.name) ||
+      a.roomId.localeCompare(b.roomId)
+  );
   const [selected, setSelected] = useState(rooms[0]?.roomId ?? '');
   const [prompt, setPrompt] = useState('');
   const [submission, setSubmission] = useState<'idle' | 'sending' | 'failed'>('idle');
   const sending = submission === 'sending';
   const pending = useRef(false); // FocusTrap keeps the callbacks passed when it mounts.
-  const roomId = rooms.find((room) => room.roomId === selected)?.roomId ?? rooms[0]?.roomId ?? '';
+  const selectedRoom = rooms.find((room) => room.roomId === selected);
   const heading = useId();
   const dialog = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -93,12 +107,10 @@ export function NewSessionDialog({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const trimmed = prompt.trim();
-    if (!trimmed || !roomId || pending.current) return;
+    if (!trimmed || !selectedRoom || pending.current) return;
+    const roomId = selectedRoom.roomId;
     const room = client.getRoom(roomId);
-    if (!room || !writable(room)) {
-      setSubmission('failed');
-      return;
-    }
+    if (!room || !isWritableSessionRoom(room)) return;
     pending.current = true;
     setSubmission('sending');
     const url = pullRequestUrl(pullRequest);
@@ -107,35 +119,23 @@ export function NewSessionDialog({
       .split(url)
       .slice(1)
       .some((tail) => !/^[\w%]/.test(tail));
+    const txnId = client.makeTxnId();
     let eventId: string | undefined;
     try {
       const response = await client.sendTextMessage(
         roomId,
-        alreadyLinked ? trimmed : `${url}\n\n${trimmed}`
+        alreadyLinked ? trimmed : `${url}\n\n${trimmed}`,
+        txnId
       );
       eventId = response?.event_id;
     } catch {
+      const echo = room.getEventForTxnId(txnId);
+      if (echo?.status === EventStatus.NOT_SENT) client.cancelPendingEvent(echo);
       pending.current = false;
       if (mounted.current) setSubmission('failed');
       return;
     }
-    try {
-      const userId = client.getUserId();
-      if (
-        eventId &&
-        userId &&
-        room.currentState.maySendStateEvent(THREAD_PULL_REQUEST_EVENT_TYPE, userId)
-      ) {
-        await client.sendStateEvent(
-          roomId,
-          THREAD_PULL_REQUEST_EVENT_TYPE,
-          { url, set_at: new Date().toISOString() },
-          JSON.stringify([eventId, prKey])
-        );
-      }
-    } catch {
-      // The message was sent. Its URL is still in the thread even without a link state event.
-    }
+    if (eventId) void recordLink(client, room, eventId, pullRequest);
     if (!mounted.current) return;
     onClose();
     if (eventId) openSession(roomId, eventId);
@@ -146,7 +146,7 @@ export function NewSessionDialog({
       <OverlayCenter>
         <FocusTrap
           focusTrapOptions={{
-            initialFocus: () => (roomId ? field.current! : close.current!),
+            initialFocus: () => (rooms.length ? field.current! : close.current!),
             fallbackFocus: () => dialog.current!,
             escapeDeactivates: dismiss,
             clickOutsideDeactivates: dismiss,
@@ -182,10 +182,15 @@ export function NewSessionDialog({
                 {t('newSession.room')}
                 <select
                   className="mrpr-input"
-                  value={roomId}
-                  disabled={sending || !roomId}
+                  value={selectedRoom?.roomId ?? ''}
+                  disabled={sending || !rooms.length}
                   onChange={(event) => setSelected(event.currentTarget.value)}
                 >
+                  {!selectedRoom && (
+                    <option value="" disabled>
+                      {t('newSession.chooseRoom')}
+                    </option>
+                  )}
                   {rooms.map(({ roomId, name }) => (
                     <option key={roomId} value={roomId}>
                       {priorities.has(roomId)
@@ -195,7 +200,12 @@ export function NewSessionDialog({
                   ))}
                 </select>
               </label>
-              {!roomId && <p className="mrpr-status">{t('newSession.noRooms')}</p>}
+              {selected && !selectedRoom && (
+                <p className="mrpr-status" role="alert">
+                  {t('newSession.roomUnavailable')}
+                </p>
+              )}
+              {!rooms.length && <p className="mrpr-status">{t('newSession.noRooms')}</p>}
               <label>
                 {t('newSession.prompt')}
                 <textarea
@@ -203,7 +213,7 @@ export function NewSessionDialog({
                   className="mrpr-input"
                   value={prompt}
                   rows={4}
-                  disabled={sending || !roomId}
+                  disabled={sending || (!rooms.length && !selected)}
                   onChange={(event) => setPrompt(event.currentTarget.value)}
                   onKeyDown={(event) => {
                     if (
@@ -222,10 +232,13 @@ export function NewSessionDialog({
                   {t('newSession.failed')}
                 </p>
               )}
+              {selectedRoom && !canLink(selectedRoom, client.getSafeUserId()) && (
+                <p className="mrpr-status">{t('newSession.messageLinkOnly')}</p>
+              )}
               <button
                 className="mrpr-button mrpr-button-primary"
                 type="submit"
-                disabled={sending || !roomId || !prompt.trim()}
+                disabled={sending || !selectedRoom || !prompt.trim()}
               >
                 {t(sending ? 'newSession.sending' : 'newSession.start')}
               </button>

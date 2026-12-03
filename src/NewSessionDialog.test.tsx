@@ -2,7 +2,7 @@
 import { useState, type ComponentProps } from 'react';
 import type { FocusTrap } from 'focus-trap-react';
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
-import type { MatrixClient } from 'matrix-js-sdk';
+import { EventStatus, MatrixEvent, type MatrixClient } from 'matrix-js-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import plugin from './index';
 import { NewSessionDialog } from './NewSessionDialog';
@@ -150,13 +150,18 @@ describe('New session dialog', () => {
     ).toBe(true);
     await type(prompt, '  Check the controller.  ');
     await key(prompt, 'Enter', true);
-    expect(send).toHaveBeenCalledExactlyOnceWith(target.roomId, `${url}\n\nCheck the controller.`);
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      target.roomId,
+      `${url}\n\nCheck the controller.`,
+      expect.any(String)
+    );
     expect(state).toHaveBeenCalledExactlyOnceWith(
       target.roomId,
       THREAD_PULL_REQUEST_EVENT_TYPE,
       {
         url,
         set_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+        set_by: client.getSafeUserId(),
       },
       JSON.stringify([ROOT_ID, 'acme/widgets#42'])
     );
@@ -170,35 +175,103 @@ describe('New session dialog', () => {
     const client = testMatrixClient();
     const target = room(client, 'zephyr', 'Zephyr', { canLink: false });
     const { view, send, state, prompt } = await setup(client, 'Mobile');
+    expect(view.getByText('The PR link will be shared in the message.')).toBeTruthy();
     const body = `What changed in ${url}?`;
     await type(prompt, body);
     await click(view.getByRole('button', { name: 'Start session' }));
-    expect(send).toHaveBeenCalledExactlyOnceWith(target.roomId, body);
+    expect(send).toHaveBeenCalledExactlyOnceWith(target.roomId, body, expect.any(String));
     expect(state).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledExactlyOnceWith(target.roomId, ROOT_ID, undefined);
   });
 
-  it('keeps the submitted session when link state fails', async () => {
+  it('closes and opens the session without waiting for a best-effort link write that fails', async () => {
     const client = testMatrixClient();
     const target = room(client, 'zephyr', 'Zephyr');
     const { view, send, state, prompt } = await setup(client);
-    state.mockRejectedValueOnce(new Error('State rejected'));
+    let fail!: (reason: Error) => void;
+    state.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
     await type(prompt, `Compare with ${url}0`);
     await click(view.getByRole('button', { name: 'Start session' }));
-    expect(send).toHaveBeenCalledExactlyOnceWith(target.roomId, `${url}\n\nCompare with ${url}0`);
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      target.roomId,
+      `${url}\n\nCompare with ${url}0`,
+      expect.any(String)
+    );
     expect(view.queryByRole('dialog')).toBeNull();
     expect(navigate).toHaveBeenCalledOnce();
+    expect(state).toHaveBeenCalledOnce();
+    await act(async () => fail(new Error('State rejected')));
   });
 
-  it('keeps the prompt on send failure, then lets the user retry', async () => {
+  it.each(['leaving', 'losing write permission'])(
+    'does not retarget a draft after %s',
+    async (change) => {
+      const client = testMatrixClient();
+      const first = room(client, 'aspen', 'Aspen');
+      const other = room(client, 'birch', 'Birch');
+      const { view, send, prompt } = await setup(client);
+      const selector = view.getByRole('combobox') as HTMLSelectElement;
+      expect(selector.value).toBe(first.roomId);
+      await type(prompt, 'Keep my draft.');
+      await act(async () => {
+        if (change === 'leaving') first.updateMyMembership('leave');
+        else {
+          vi.mocked(first.maySendMessage).mockReturnValue(false);
+          writeTestState(first, 'm.room.power_levels', '', { events_default: 100 });
+        }
+      });
+      expect(view.getByRole('alert').textContent).toMatch(/Choose another room/);
+      expect(selector.value).not.toBe(other.roomId);
+      expect(
+        (view.getByRole('button', { name: 'Start session' }) as HTMLButtonElement).disabled
+      ).toBe(true);
+      await key(prompt, 'Enter', true);
+      expect(send).not.toHaveBeenCalled();
+      await act(async () => {
+        selector.value = other.roomId;
+        selector.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await click(view.getByRole('button', { name: 'Start session' }));
+      expect(send).toHaveBeenCalledExactlyOnceWith(
+        other.roomId,
+        `${url}\n\nKeep my draft.`,
+        expect.any(String)
+      );
+    }
+  );
+
+  it('cancels only this failed local echo and keeps the prompt for retry', async () => {
     const client = testMatrixClient();
-    room(client, 'zephyr', 'Zephyr');
+    const target = room(client, 'zephyr', 'Zephyr');
     const { view, send, state, prompt } = await setup(client);
-    let fail!: (error: Error) => void;
+    const pendingEvent = (txn: string) => {
+      const event = new MatrixEvent({
+        type: 'm.room.message',
+        event_id: `~${target.roomId}:${txn}`,
+        room_id: target.roomId,
+        sender: client.getSafeUserId(),
+        content: { msgtype: 'm.text', body: 'Pending message' },
+      });
+      event.setStatus(EventStatus.SENDING);
+      target.addPendingEvent(event, txn);
+      return event;
+    };
+    const other = pendingEvent('unrelated');
+    let fail!: () => void;
+    let localEcho!: MatrixEvent;
     send.mockImplementationOnce(
-      () =>
+      (...args: unknown[]) =>
         new Promise((_, reject) => {
-          fail = reject;
+          const txnId = args[2];
+          if (typeof txnId !== 'string') {
+            fail = () => reject(new Error('Missing transaction ID'));
+            return;
+          }
+          localEcho = pendingEvent(txnId);
+          fail = () => {
+            target.updatePendingEvent(localEcho, EventStatus.NOT_SENT);
+            reject(new Error('Server offline'));
+          };
         })
     );
     await type(prompt, 'Try the new gear');
@@ -207,7 +280,9 @@ describe('New session dialog', () => {
     expect((prompt as HTMLTextAreaElement).disabled).toBe(true);
     await key(prompt, 'Escape');
     expect(view.getByRole('dialog')).toBeTruthy();
-    await act(async () => fail(new Error('Server offline')));
+    await act(async () => fail());
+    expect(localEcho.status).toBe(EventStatus.CANCELLED);
+    expect(other.status).toBe(EventStatus.SENDING);
     expect(view.getByRole('alert').textContent).toContain('Could not start the session');
     expect((prompt as HTMLTextAreaElement).value).toBe('Try the new gear');
     expect(state).not.toHaveBeenCalled();
