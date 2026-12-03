@@ -5,6 +5,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useNavigate,
   useNavigationType,
   useParams,
 } from 'react-router-dom';
@@ -115,17 +116,24 @@ function Page({ kind }: { kind: number }) {
   return <Component params={params} />;
 }
 function Probe() {
-  const path = useLocation().pathname;
+  const location = useLocation();
+  const go = useNavigate();
   const navigationType = useNavigationType();
   const shown = useShownPullRequest(activeRoom);
   return (
-    <output
-      aria-label="Current route"
-      data-shown-pr={shown?.number}
-      data-navigation-type={navigationType}
-    >
-      {path}
-    </output>
+    <>
+      <output
+        aria-label="Current route"
+        data-shown-pr={shown?.number}
+        data-navigation-type={navigationType}
+        data-history-key={location.key}
+      >
+        {location.pathname}
+      </output>
+      <button type="button" onClick={() => go(-1)}>
+        Browser Back
+      </button>
+    </>
   );
 }
 const router = (path: string) => (
@@ -190,6 +198,30 @@ describe('Pull Requests page', () => {
     expect(view.getByLabelText('Current route').textContent).toBe(`${root}/acme/widgets/43`);
     expect(await view.findByRole('heading', { name: 'Inspect the bearings' })).toBeTruthy();
     expect(prReads()).toContain('https://api.github.com/repos/acme/widgets/pulls/43');
+  });
+
+  it('restores the root PR when browser Back returns from an explicit detail route', async () => {
+    const { view } = await setup();
+    expect(
+      (await view.findByRole('button', { name: /widgets #42/ })).getAttribute('aria-current')
+    ).toBe('true');
+    await click(view.getByRole('button', { name: /widgets #43/ }));
+    await view.findByRole('heading', { name: 'Inspect the bearings' });
+    await click(view.getByRole('button', { name: 'Browser Back' }));
+    expect(view.getByLabelText('Current route').textContent).toBe(root);
+    expect(view.getByRole('button', { name: /widgets #42/ }).getAttribute('aria-current')).toBe(
+      'true'
+    );
+    expect(await view.findByRole('heading', { name: 'Tune the motor controller' })).toBeTruthy();
+  });
+
+  it('does not push a duplicate history entry when clicking the PR already in the URL', async () => {
+    const { view } = await setup(fixture(), `${root}/Acme/Widgets/43`);
+    const path = view.getByLabelText('Current route');
+    const historyKey = path.getAttribute('data-history-key');
+    await click(await view.findByRole('button', { name: /widgets #43/ }));
+    expect(path.getAttribute('data-history-key')).toBe(historyKey);
+    expect(path.textContent).toBe(`${root}/Acme/Widgets/43`);
   });
 
   it('uses each PR’s latest session room for authenticated metadata, and filters by state, text and active sessions', async () => {

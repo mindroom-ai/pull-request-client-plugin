@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { FocusTrap } from 'focus-trap-react';
 import { Overlay, OverlayBackdrop, OverlayCenter } from 'folds';
 import { X } from 'lucide-react';
@@ -6,7 +6,7 @@ import { usePluginTranslation } from '@mindroom/client-sdk/core';
 import { useMatrixClient } from '@mindroom/client-sdk/matrix';
 import { useThreadStatuses } from '@mindroom/client-sdk/room';
 import { Dialog } from '@mindroom/client-sdk/ui';
-import { EventStatus, type MatrixClient, type Room } from 'matrix-js-sdk';
+import { EventStatus, EventType, type MatrixClient, type Room } from 'matrix-js-sdk';
 import { pullRequestUrl, type PullRequestRef } from './github';
 import {
   describeSession,
@@ -19,16 +19,22 @@ import {
   THREAD_PULL_REQUEST_EVENT_TYPE,
   useAllLinkedPullRequests,
   useWritableSessionRooms,
+  type LinkedThread,
 } from './threadPullRequests';
 import { pluginRootStyle } from './theme';
 
-const canLink = (room: Room, userId: string) =>
+const NO_LINKED_THREADS: readonly LinkedThread[] = [];
+
+// Only the root message is safe for sharing a PR URL in an encrypted room.
+const canLink = (client: MatrixClient, room: Room, userId: string) =>
+  !client.isRoomEncrypted?.(room.roomId) &&
+  !room.currentState.getStateEvents(EventType.RoomEncryption, '') &&
   room.currentState.maySendStateEvent(THREAD_PULL_REQUEST_EVENT_TYPE, userId);
 
 async function recordLink(client: MatrixClient, room: Room, eventId: string, pr: PullRequestRef) {
   try {
     const userId = client.getSafeUserId();
-    if (!canLink(room, userId)) return;
+    if (!canLink(client, room, userId)) return;
     await client.sendStateEvent(
       room.roomId,
       THREAD_PULL_REQUEST_EVENT_TYPE,
@@ -38,6 +44,36 @@ async function recordLink(client: MatrixClient, room: Room, eventId: string, pr:
   } catch {
     // The URL is already in the sent message, even if recording the link fails.
   }
+}
+
+function duplicates(labels: readonly string[]) {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const label of labels) {
+    if (seen.has(label)) repeated.add(label);
+    seen.add(label);
+  }
+  return repeated;
+}
+
+function roomOptionNames(
+  rooms: readonly Room[],
+  withAddress: (name: string, address: string) => string
+) {
+  const names = rooms.map((room) => room.name || room.roomId);
+  const repeatedNames = duplicates(names);
+  const labels = names.map((name, i) =>
+    repeatedNames.has(name)
+      ? withAddress(name, rooms[i].getCanonicalAlias() || rooms[i].roomId)
+      : name
+  );
+  const repeatedLabels = duplicates(labels);
+  return new Map(
+    rooms.map(({ roomId }, i) => [
+      roomId,
+      repeatedLabels.has(labels[i]) ? withAddress(labels[i], roomId) : labels[i],
+    ])
+  );
 }
 
 export function NewSessionDialog({
@@ -54,7 +90,10 @@ export function NewSessionDialog({
   const openSession = useOpenPullRequestSession(pullRequest);
   const groups = useAllLinkedPullRequests();
   const prKey = keyOf(pullRequest);
-  const linked = groups.find(({ key }) => key === prKey)?.threads ?? [];
+  const linked = useMemo(
+    () => groups.find(({ key }) => key === prKey)?.threads ?? NO_LINKED_THREADS,
+    [groups, prKey]
+  );
   const statuses = useThreadStatuses(linked);
   const ranked = [
     ...new Set(
@@ -71,7 +110,15 @@ export function NewSessionDialog({
   );
   const priorities = new Map(ranked.map((id, i) => [id, i]));
   const priority = (id: string) => priorities.get(id) ?? ranked.length + Number(!sameRepo.has(id));
-  const rooms = [...useWritableSessionRooms()].sort(
+  const writableRooms = useWritableSessionRooms();
+  const names = useMemo(
+    () =>
+      roomOptionNames(writableRooms, (name, address) =>
+        t('newSession.roomWithAddress', { name, address })
+      ),
+    [t, writableRooms]
+  );
+  const rooms = [...writableRooms].sort(
     (a, b) =>
       priority(a.roomId) - priority(b.roomId) ||
       a.name.localeCompare(b.name) ||
@@ -195,8 +242,8 @@ export function NewSessionDialog({
                   {rooms.map(({ roomId, name }) => (
                     <option key={roomId} value={roomId}>
                       {priorities.has(roomId)
-                        ? t('newSession.linkedRoom', { name: name || roomId })
-                        : name || roomId}
+                        ? t('newSession.linkedRoom', { name: names.get(roomId) ?? name })
+                        : (names.get(roomId) ?? name)}
                     </option>
                   ))}
                 </select>
@@ -233,7 +280,7 @@ export function NewSessionDialog({
                   {t('newSession.failed')}
                 </p>
               )}
-              {selectedRoom && !canLink(selectedRoom, client.getSafeUserId()) && (
+              {selectedRoom && !canLink(client, selectedRoom, client.getSafeUserId()) && (
                 <p className="mrpr-status">{t('newSession.messageLinkOnly')}</p>
               )}
               <button

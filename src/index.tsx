@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import { lazy, useMemo } from 'react';
 import { Icons } from 'folds';
 import { GitPullRequestArrow } from 'lucide-react';
 import { useThreadStatuses } from '@mindroom/client-sdk/room';
@@ -18,7 +18,8 @@ const PullRequestsPage = lazy(() => import('./PullRequestsPage'));
 
 function usePullRequestsRailState() {
   const groups = useAllLinkedPullRequests();
-  const statuses = useThreadStatuses(groups.flatMap(({ threads }) => threads));
+  const linked = useMemo(() => groups.flatMap(({ threads }) => threads), [groups]);
+  const statuses = useThreadStatuses(linked);
   return { visible: groups.length > 0, dot: statuses.some((status) => Boolean(status?.isActive)) };
 }
 

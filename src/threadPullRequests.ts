@@ -8,6 +8,7 @@ import { useMatrixClient } from '@mindroom/client-sdk/matrix';
 import { getResolvedThreadIds, useShownThread } from '@mindroom/client-sdk/room';
 import {
   ClientEvent,
+  EventType,
   RoomEvent,
   RoomStateEvent,
   type MatrixClient,
@@ -304,7 +305,12 @@ function readLinkedThreads(client: MatrixClient) {
 }
 
 export const isWritableSessionRoom = (room: Room) =>
-  room.getMyMembership() === 'join' && !room.isSpaceRoom() && room.maySendMessage();
+  room.getMyMembership() === 'join' &&
+  !room.isSpaceRoom() &&
+  !room.currentState.getStateEvents(EventType.RoomTombstone, '') &&
+  // MindRoom publishes 'room' when its agents only reply in the main timeline.
+  room.currentState.getStateEvents('io.mindroom.thread_mode', '')?.getContent().mode !== 'room' &&
+  room.maySendMessage();
 
 // The client re-emits these events from its rooms, so all surfaces share just one subscription.
 function linkedThreadStore(client: MatrixClient) {

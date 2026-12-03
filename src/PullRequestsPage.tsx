@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { CircleDashed } from 'lucide-react';
 import {
@@ -65,7 +65,8 @@ function useRows(
   groups: readonly LinkedPullRequestGroup[],
   metadata: ReadonlyMap<string, Metadata>
 ) {
-  const statuses = useThreadStatuses(groups.flatMap(({ threads }) => threads));
+  const linked = useMemo(() => groups.flatMap(({ threads }) => threads), [groups]);
+  const statuses = useThreadStatuses(linked);
   let i = 0;
   return groups
     .map((group) => {
@@ -179,6 +180,7 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
   const [search, setSearch] = useState('');
   const [state, setState] = useState<'all' | PullRequestStateKey>('all');
   const [active, setActive] = useState(false);
+  const [rootKey, setRootKey] = useState<string>();
   const [open, setOpen] = useState<{ key?: string; roomId: string }>({ roomId: '' });
   const rows = useRows(groups, metadata);
   const filter = search.trim().toLowerCase();
@@ -210,9 +212,11 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
     ? rows.find(({ group }) => group.key === routeKey)
     : mobile
       ? undefined
-      : (rows.find(({ group }) => group.key === open.key) ?? filtered[0]);
+      : (rows.find(({ group }) => group.key === rootKey) ?? filtered[0]);
   const prRef = selected?.group.pullRequest ?? route;
   const openKey = routeKey ?? selected?.group.key;
+  // Explicit URLs must not replace the selection we restore on browser Back to the root.
+  if (!mobile && params.number === undefined && rootKey !== openKey) setRootKey(openKey);
   // Live order can change without changing what the person is looking at or its auth scope.
   const roomId =
     open.key === openKey && selected?.group.threads.some((entry) => entry.roomId === open.roomId)
@@ -287,12 +291,13 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
               row={row}
               showOwner={showOwner}
               selected={row === selected}
-              open={() =>
-                navigate(
+              open={() => {
+                if (routeKey === row.group.key) return;
+                void navigate(
                   pathFor(row.group.pullRequest),
                   mobile ? { state: { fromList: true } } : undefined
-                )
-              }
+                );
+              }}
             />
           ))}
           {groups.length === 0 ? (

@@ -34,6 +34,7 @@ export const en = {
     title: 'New session on {{owner}}/{{repo}} #{{number}}',
     close: 'Close',
     room: 'Room',
+    roomWithAddress: '{{name}} ({{address}})',
     linkedRoom: '{{name}} (linked)',
     chooseRoom: 'Choose a room',
     roomUnavailable: 'This room is no longer writable. Choose another room to continue.',

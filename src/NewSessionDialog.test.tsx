@@ -141,6 +141,33 @@ describe('New session dialog', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(prompt));
   });
 
+  it('excludes tombstoned rooms and room-only reply rooms, but keeps mixed-mode rooms', async () => {
+    const client = testMatrixClient();
+    const retired = room(client, 'old-workshop', 'Old workshop');
+    writeTestState(retired, 'm.room.tombstone', '', {
+      replacement_room: '!new-workshop:example.org',
+    });
+    const timeline = room(client, 'bulletin', 'Bulletin');
+    writeTestState(timeline, 'io.mindroom.thread_mode', '', { mode: 'room' });
+    const mixed = room(client, 'workshop', 'Workshop');
+    writeTestState(mixed, 'io.mindroom.thread_mode', '', { mode: 'mixed' });
+    const { view } = await setup(client);
+    expect(view.getAllByRole('option').map((option) => option.textContent)).toEqual(['Workshop']);
+  });
+
+  it('disambiguates duplicate room names with the canonical alias or room ID and keeps the linked hint', async () => {
+    const client = testMatrixClient();
+    const aliased = room(client, 'east', 'Workshop');
+    const unaliased = room(client, 'west', 'Workshop');
+    writeTestState(aliased, 'm.room.canonical_alias', '', { alias: '#east:example.org' });
+    link(aliased, 42, '$existing', '02');
+    const { view } = await setup(client);
+    expect(view.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Workshop (#east:example.org) (linked)',
+      `Workshop (${unaliased.roomId})`,
+    ]);
+  });
+
   it('sends a trimmed prompt with the PR link, records the Matrix link and opens the desktop thread', async () => {
     const client = testMatrixClient();
     const target = room(client, 'zephyr', 'Zephyr');
@@ -184,6 +211,30 @@ describe('New session dialog', () => {
     expect(state).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledExactlyOnceWith(target.roomId, ROOT_ID, undefined);
   });
+
+  it.each(['SDK', 'room state'])(
+    'sends the message without disclosing the link in state when encryption is known through %s',
+    async (source) => {
+      const client = testMatrixClient();
+      const target = room(client, 'workshop', 'Workshop');
+      vi.spyOn(client, 'isRoomEncrypted').mockReturnValue(source === 'SDK');
+      if (source === 'room state') {
+        writeTestState(target, 'm.room.encryption', '', { algorithm: 'm.megolm.v1.aes-sha2' });
+      }
+      const { view, send, state, prompt } = await setup(client);
+      expect(view.getByText('The PR link will be shared in the message.')).toBeTruthy();
+      await type(prompt, 'Review the fixture.');
+      await click(view.getByRole('button', { name: 'Start session' }));
+      expect(send).toHaveBeenCalledExactlyOnceWith(
+        target.roomId,
+        null,
+        `${url}\n\nReview the fixture.`,
+        expect.any(String)
+      );
+      expect(state).not.toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledOnce();
+    }
+  );
 
   it('sends a dollar-prefixed prompt with an existing PR URL as a new root', async () => {
     const client = testMatrixClient();
