@@ -152,6 +152,7 @@ describe('New session dialog', () => {
     await key(prompt, 'Enter', true);
     expect(send).toHaveBeenCalledExactlyOnceWith(
       target.roomId,
+      null,
       `${url}\n\nCheck the controller.`,
       expect.any(String)
     );
@@ -179,9 +180,26 @@ describe('New session dialog', () => {
     const body = `What changed in ${url}?`;
     await type(prompt, body);
     await click(view.getByRole('button', { name: 'Start session' }));
-    expect(send).toHaveBeenCalledExactlyOnceWith(target.roomId, body, expect.any(String));
+    expect(send).toHaveBeenCalledExactlyOnceWith(target.roomId, null, body, expect.any(String));
     expect(state).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledExactlyOnceWith(target.roomId, ROOT_ID, undefined);
+  });
+
+  it('sends a dollar-prefixed prompt with an existing PR URL as a new root', async () => {
+    const client = testMatrixClient();
+    const target = room(client, 'zephyr', 'Zephyr');
+    const { view, send, prompt } = await setup(client);
+    send.mockRestore(); // Exercise the real SDK's sendTextMessage overload resolution.
+    const message = vi.spyOn(client, 'sendMessage').mockResolvedValue({ event_id: ROOT_ID });
+    const body = `$5 fixture budget for ${url}`;
+    await type(prompt, body);
+    await click(view.getByRole('button', { name: 'Start session' }));
+    expect(message).toHaveBeenCalledExactlyOnceWith(
+      target.roomId,
+      null,
+      { msgtype: 'm.text', body },
+      expect.any(String)
+    );
   });
 
   it('closes and opens the session without waiting for a best-effort link write that fails', async () => {
@@ -194,6 +212,7 @@ describe('New session dialog', () => {
     await click(view.getByRole('button', { name: 'Start session' }));
     expect(send).toHaveBeenCalledExactlyOnceWith(
       target.roomId,
+      null,
       `${url}\n\nCompare with ${url}0`,
       expect.any(String)
     );
@@ -203,42 +222,69 @@ describe('New session dialog', () => {
     await act(async () => fail(new Error('State rejected')));
   });
 
-  it.each(['leaving', 'losing write permission'])(
-    'does not retarget a draft after %s',
-    async (change) => {
-      const client = testMatrixClient();
-      const first = room(client, 'aspen', 'Aspen');
-      const other = room(client, 'birch', 'Birch');
-      const { view, send, prompt } = await setup(client);
-      const selector = view.getByRole('combobox') as HTMLSelectElement;
-      expect(selector.value).toBe(first.roomId);
-      await type(prompt, 'Keep my draft.');
-      await act(async () => {
-        if (change === 'leaving') first.updateMyMembership('leave');
-        else {
-          vi.mocked(first.maySendMessage).mockReturnValue(false);
-          writeTestState(first, 'm.room.power_levels', '', { events_default: 100 });
-        }
+  it('does not retarget a draft after leaving a room', async () => {
+    const client = testMatrixClient();
+    const first = room(client, 'aspen', 'Aspen');
+    const other = room(client, 'birch', 'Birch');
+    const { view, send, prompt } = await setup(client);
+    const selector = view.getByRole('combobox') as HTMLSelectElement;
+    expect(selector.value).toBe(first.roomId);
+    await type(prompt, 'Keep my draft.');
+    await act(async () => first.updateMyMembership('leave'));
+    expect(view.getByRole('alert').textContent).toMatch(/Choose another room/);
+    expect(selector.value).not.toBe(other.roomId);
+    expect(
+      (view.getByRole('button', { name: 'Start session' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    await key(prompt, 'Enter', true);
+    expect(send).not.toHaveBeenCalled();
+    await act(async () => {
+      selector.value = other.roomId;
+      selector.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await click(view.getByRole('button', { name: 'Start session' }));
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      other.roomId,
+      null,
+      `${url}\n\nKeep my draft.`,
+      expect.any(String)
+    );
+  });
+
+  it('updates room options when the Matrix SDK applies grants and revocations to the member', async () => {
+    const client = testMatrixClient();
+    const target = addTestRoom(client, '!zephyr:example.org');
+    target.name = 'Zephyr';
+    const userId = client.getSafeUserId();
+    writeTestState(target, 'm.room.create', '', {
+      room_version: '10',
+      creator: '@admin:example.org',
+    });
+    writeTestState(target, 'm.room.member', userId, { membership: 'join' });
+    const setPower = (level: number) =>
+      writeTestState(target, 'm.room.power_levels', '', {
+        events_default: 50,
+        users: { [userId]: level },
       });
-      expect(view.getByRole('alert').textContent).toMatch(/Choose another room/);
-      expect(selector.value).not.toBe(other.roomId);
-      expect(
-        (view.getByRole('button', { name: 'Start session' }) as HTMLButtonElement).disabled
-      ).toBe(true);
-      await key(prompt, 'Enter', true);
-      expect(send).not.toHaveBeenCalled();
-      await act(async () => {
-        selector.value = other.roomId;
-        selector.dispatchEvent(new Event('change', { bubbles: true }));
-      });
-      await click(view.getByRole('button', { name: 'Start session' }));
-      expect(send).toHaveBeenCalledExactlyOnceWith(
-        other.roomId,
-        `${url}\n\nKeep my draft.`,
-        expect.any(String)
-      );
-    }
-  );
+    setPower(0);
+    const { view, prompt } = await setup(client);
+    expect(view.queryByRole('option', { name: 'Zephyr' })).toBeNull();
+    await act(async () => setPower(50));
+    expect(view.getByRole('option', { name: 'Zephyr' })).toBeTruthy();
+    const selector = view.getByRole('combobox') as HTMLSelectElement;
+    await act(async () => {
+      selector.value = target.roomId;
+      selector.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await type(prompt, 'Keep the draft.');
+    const submit = view.getByRole('button', { name: 'Start session' }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(false);
+    await act(async () => setPower(0));
+    expect(view.queryByRole('option', { name: 'Zephyr' })).toBeNull();
+    expect(view.getByRole('alert').textContent).toMatch(/Choose another room/);
+    expect(submit.disabled).toBe(true);
+    expect((prompt as HTMLTextAreaElement).value).toBe('Keep the draft.');
+  });
 
   it('cancels only this failed local echo and keeps the prompt for retry', async () => {
     const client = testMatrixClient();
@@ -262,7 +308,7 @@ describe('New session dialog', () => {
     send.mockImplementationOnce(
       (...args: unknown[]) =>
         new Promise((_, reject) => {
-          const txnId = args[2];
+          const txnId = args[3];
           if (typeof txnId !== 'string') {
             fail = () => reject(new Error('Missing transaction ID'));
             return;

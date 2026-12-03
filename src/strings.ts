@@ -11,6 +11,8 @@ export const en = {
     noMatches: 'No pull requests match your filters',
     unloaded:
       'Some pull requests haven’t been loaded from GitHub yet and may be missing from these results.',
+    unknownStatus:
+      'Pull requests that haven’t been loaded from GitHub yet appear after the status matches.',
     clear: 'Clear filters',
     sessionCount_one: '{{count}} session',
     sessionCount_other: '{{count}} sessions',

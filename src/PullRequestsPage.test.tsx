@@ -213,9 +213,10 @@ describe('Pull Requests page', () => {
     );
     await click(closed);
     expect(view.queryByRole('button', { name: /widgets #42/ })).toBeNull();
-    expect(view.getByRole('button', { name: /widgets #44/ }).getAttribute('aria-current')).toBe(
-      'true'
-    );
+    expect(
+      view.getByRole('button', { name: /widgets #44/ }).getAttribute('aria-current')
+    ).toBeNull();
+    expect(view.getByRole('heading', { name: 'Tune the motor controller' })).toBeTruthy();
     await click(view.getByRole('button', { name: 'Merged' }));
     expect(view.getByRole('button', { name: /widgets #43/ })).toBeTruthy();
     await click(view.getByRole('button', { name: 'Draft' }));
@@ -236,7 +237,7 @@ describe('Pull Requests page', () => {
     expect(view.getByRole('button', { name: /widgets #43/ })).toBeTruthy();
   });
 
-  it('keeps the open PR and its room while live activity reorders the list', async () => {
+  it('keeps the open PR, room and draft when activity reorders or filters out the PR', async () => {
     const data = fixture();
     data.link(data.nursery, '$Second motor session', 42, '2026-09-01T00:00:00Z');
     const shop = githubServer(github, undefined, 'https://workshop.example.org');
@@ -245,6 +246,7 @@ describe('Pull Requests page', () => {
     servers.set(otherRoom, nursery.server);
     const { view, refresh } = await setup(data);
     await view.findByRole('heading', { name: 'Tune the motor controller' });
+    await click(view.getByRole('button', { name: 'Active' }));
     await click(view.getByRole('button', { name: '+ New session' }));
     const prompt = view.getByRole('textbox', { name: 'Prompt' });
     await act(async () => {
@@ -267,7 +269,13 @@ describe('Pull Requests page', () => {
     expect(nursery.githubRequests().map(({ path }) => path)).not.toContain(
       '/repos/acme/widgets/pulls/42'
     );
+    activity(activeRoom, '$Tune the motor', 'done');
+    await act(async () => refresh());
+    expect(view.queryByRole('button', { name: /widgets #42/ })).toBeNull();
+    expect(view.getByRole('textbox', { name: 'Prompt' })).toBe(prompt);
+    expect((prompt as HTMLTextAreaElement).value).toBe('Keep the draft.');
     await click(view.getByRole('button', { name: 'Close' }));
+    await click(view.getByRole('button', { name: 'Active' }));
     await act(async () => data.workshop.updateMyMembership('leave'));
     await vi.waitFor(() =>
       expect(nursery.githubRequests().map(({ path }) => path)).toContain(
@@ -277,17 +285,36 @@ describe('Pull Requests page', () => {
     expect(view.getByRole('button', { name: /widgets #42/ }).getAttribute('aria-current')).toBe(
       'true'
     );
+    await act(async () =>
+      writeTestState(
+        data.nursery,
+        THREAD_PULL_REQUEST_EVENT_TYPE,
+        JSON.stringify(['$Second motor session', 'acme/widgets#42']),
+        {}
+      )
+    );
+    expect(view.getByRole('button', { name: /widgets #43/ }).getAttribute('aria-current')).toBe(
+      'true'
+    );
   });
 
-  it('explains status filters with unloaded GitHub metadata without fetching on the mobile list', async () => {
+  it('keeps unloaded anonymous PRs selectable below known status matches without list requests', async () => {
     const { view } = await setup(fixture(), root, 'Mobile');
     await click(view.getByRole('button', { name: 'Merged' }));
-    expect(view.getByText('No pull requests match your filters')).toBeTruthy();
     expect(view.getByText(/haven’t been loaded from GitHub yet/)).toBeTruthy();
-    expect(prReads()).toEqual([]);
-    await click(view.getByRole('button', { name: 'All' }));
+    expect(view.getByRole('button', { name: /widgets #42/ })).toBeTruthy();
     expect(view.getByRole('button', { name: /widgets #43/ })).toBeTruthy();
-    expect(view.queryByText(/haven’t been loaded from GitHub yet/)).toBeNull();
+    expect(prReads()).toEqual([]);
+    await click(view.getByRole('button', { name: /widgets #43/ }));
+    await view.findByRole('heading', { name: 'Inspect the bearings' });
+    await click(view.getByRole('button', { name: 'Back to Pull Requests' }));
+    await click(view.getByRole('button', { name: 'Merged' }));
+    const rows = view.getAllByRole('button', { name: /widgets #\d+/ });
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining('#43'),
+      expect.stringContaining('#42'),
+    ]);
+    expect(prReads()).toEqual(['https://api.github.com/repos/acme/widgets/pulls/43']);
   });
 
   it('uses live activity then link time and PR key to order non-working sessions', async () => {
@@ -352,10 +379,17 @@ describe('Pull Requests page', () => {
     expect(navigate).toHaveBeenCalledWith(activeRoom, '$Tune the motor', undefined);
     await click(view.getByRole('button', { name: 'Back to Pull Requests' }));
     expect(view.getByLabelText('Current route').textContent).toBe(root);
+    expect(view.getByLabelText('Current route').getAttribute('data-navigation-type')).toBe('POP');
+    expect(view.getByRole('heading', { name: 'Pull Requests' })).toBeTruthy();
+  });
+
+  it('replaces a directly opened mobile detail route with the list', async () => {
+    const { view } = await setup(fixture(), `${root}/acme/widgets/42`, 'Mobile');
+    await click(await view.findByRole('button', { name: 'Back to Pull Requests' }));
+    expect(view.getByLabelText('Current route').textContent).toBe(root);
     expect(view.getByLabelText('Current route').getAttribute('data-navigation-type')).toBe(
       'REPLACE'
     );
-    expect(view.getByRole('heading', { name: 'Pull Requests' })).toBeTruthy();
   });
 
   it.each(['0', '-2', '4.2', '9007199254740993', '4%2F5'])(

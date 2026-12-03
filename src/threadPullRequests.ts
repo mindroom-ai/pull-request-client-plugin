@@ -8,7 +8,6 @@ import { useMatrixClient } from '@mindroom/client-sdk/matrix';
 import { getResolvedThreadIds, useShownThread } from '@mindroom/client-sdk/room';
 import {
   ClientEvent,
-  EventType,
   RoomEvent,
   RoomStateEvent,
   type MatrixClient,
@@ -322,15 +321,13 @@ function linkedThreadStore(client: MatrixClient) {
     invalidate();
   };
   const onState = (event: MatrixEvent) => {
-    const type = event.getType();
-    if (
-      type === EventType.RoomPowerLevels ||
-      type === EventType.RoomCreate ||
-      type === EventType.RoomEncryption
-    ) {
-      writableRooms = undefined;
-      notify();
-    } else if (linkedThreadStateEvents.has(type)) invalidate();
+    if (linkedThreadStateEvents.has(event.getType())) invalidate();
+  };
+  // Unlike Events, Update fires after the SDK applies room state to member power levels.
+  const onStateUpdate = () => {
+    if (!writableRooms) return;
+    writableRooms = undefined;
+    notify();
   };
   return {
     getSnapshot: () => (snapshot ??= readLinkedThreads(client)),
@@ -341,6 +338,7 @@ function linkedThreadStore(client: MatrixClient) {
         snapshot = undefined;
         writableRooms = undefined;
         client.on(RoomStateEvent.Events, onState);
+        client.on(RoomStateEvent.Update, onStateUpdate);
         client.on(ClientEvent.Room, onRoom);
         client.on(RoomEvent.MyMembership, onRoom);
         client.on(RoomEvent.Name, onRoom);
@@ -350,6 +348,7 @@ function linkedThreadStore(client: MatrixClient) {
         listeners.delete(notify);
         if (listeners.size) return;
         client.off(RoomStateEvent.Events, onState);
+        client.off(RoomStateEvent.Update, onStateUpdate);
         client.off(ClientEvent.Room, onRoom);
         client.off(RoomEvent.MyMembership, onRoom);
         client.off(RoomEvent.Name, onRoom);

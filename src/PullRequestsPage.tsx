@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { CircleDashed } from 'lucide-react';
 import {
   pluginRoutePath,
@@ -35,7 +35,8 @@ function routePullRequest({ owner, repo, number }: PluginPageProps['params']) {
     : undefined;
 }
 
-type MetadataReporter = (key: string, pr: PullRequest | undefined) => void;
+type Metadata = PullRequest | 'anonymous-unloaded';
+type MetadataReporter = (key: string, metadata: Metadata | undefined) => void;
 
 // Auth and its cache key are scoped to each room provider. The parent needs their answers
 // before paint to apply one filter and keep one selection across those independent providers.
@@ -49,7 +50,10 @@ function ReadMetadata({
   const { via, pending } = useGitHubAccess();
   // An anonymous list may observe the cache but only the foreground panel can spend its quota.
   const [query] = usePullRequests([group.pullRequest], cardRefetch(via !== undefined));
-  const answer = !pending && query ? answerOf(query) : undefined;
+  const answer =
+    !pending && query
+      ? (answerOf(query) ?? (via === undefined ? 'anonymous-unloaded' : undefined))
+      : undefined;
   useLayoutEffect(() => {
     report(group.key, answer);
     return () => report(group.key, undefined);
@@ -59,7 +63,7 @@ function ReadMetadata({
 
 function useRows(
   groups: readonly LinkedPullRequestGroup[],
-  metadata: ReadonlyMap<string, PullRequest>
+  metadata: ReadonlyMap<string, Metadata>
 ) {
   const statuses = useThreadStatuses(groups.flatMap(({ threads }) => threads));
   let i = 0;
@@ -74,6 +78,7 @@ function useRows(
         ({ state, resolved }) => !resolved && (state === 'working' || state === 'needsYou')
       );
       const latest = sessions[0];
+      const meta = metadata.get(group.key);
       return {
         group,
         sessions,
@@ -82,7 +87,8 @@ function useRows(
         needsYou,
         active,
         roomNames: [...new Set(sessions.map(({ entry }) => entry.room.name || entry.roomId))],
-        pr: metadata.get(group.key),
+        pr: meta === 'anonymous-unloaded' ? undefined : meta,
+        anonymousUnloaded: meta === 'anonymous-unloaded',
       };
     })
     .sort(
@@ -157,14 +163,15 @@ const STATES = ['open', 'draft', 'merged', 'closed'] as const;
 export default function PullRequestsPage({ params }: PluginPageProps) {
   const t = usePluginTranslation('pull-requests');
   const navigate = useNavigate();
+  const location = useLocation();
   const mobile = useScreenSize() === 'Mobile';
   const groups = useAllLinkedPullRequests();
-  const [metadata, setMetadata] = useState<ReadonlyMap<string, PullRequest>>(() => new Map());
-  const report = useCallback<MetadataReporter>((key, pr) => {
+  const [metadata, setMetadata] = useState<ReadonlyMap<string, Metadata>>(() => new Map());
+  const report = useCallback<MetadataReporter>((key, answer) => {
     setMetadata((current) => {
-      if (current.get(key) === pr) return current;
+      if (current.get(key) === answer) return current;
       const next = new Map(current);
-      if (pr) next.set(key, pr);
+      if (answer) next.set(key, answer);
       else next.delete(key);
       return next;
     });
@@ -175,26 +182,35 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
   const [open, setOpen] = useState<{ key?: string; roomId: string }>({ roomId: '' });
   const rows = useRows(groups, metadata);
   const filter = search.trim().toLowerCase();
-  const matches = ({ group, pr, roomNames }: Row) =>
-    (state === 'all' || (pr && resolvePullRequestState(pr).key === state)) &&
-    (!filter ||
-      [
-        group.key,
-        `${group.pullRequest.owner}/${group.pullRequest.repo} #${group.pullRequest.number}`,
-        pr?.title,
-        pr?.headRef,
-        ...roomNames,
-      ].some((text) => text?.toLowerCase().includes(filter)));
-  const candidates = active ? rows.filter((row) => row.active) : rows;
-  const filtered = candidates.filter(matches);
-  const filtersHideUnloaded = candidates.some((row) => !row.pr && !matches(row));
+  const matched: Row[] = [];
+  const unknown: Row[] = [];
+  let filtersHideUnloaded = false;
+  for (const row of rows) {
+    if (active && !row.active) continue;
+    const { group, pr, roomNames } = row;
+    const { owner, repo, number } = group.pullRequest;
+    const matchesSearch =
+      !filter ||
+      [group.key, `${owner}/${repo} #${number}`, pr?.title, pr?.headRef, ...roomNames].some(
+        (text) => text?.toLowerCase().includes(filter)
+      );
+    if (matchesSearch && (state === 'all' || (pr && resolvePullRequestState(pr).key === state))) {
+      matched.push(row);
+    } else if (matchesSearch && row.anonymousUnloaded) {
+      unknown.push(row);
+    } else if (!pr) {
+      filtersHideUnloaded = true;
+    }
+  }
+  const filtered = [...matched, ...unknown];
   const route = routePullRequest(params);
   const routeKey = route && keyOf(route);
+  // Filters control the list, not an already open detail (which may have an unsent draft).
   const selected = routeKey
     ? rows.find(({ group }) => group.key === routeKey)
     : mobile
       ? undefined
-      : (filtered.find(({ group }) => group.key === open.key) ?? filtered[0]);
+      : (rows.find(({ group }) => group.key === open.key) ?? filtered[0]);
   const prRef = selected?.group.pullRequest ?? route;
   const openKey = routeKey ?? selected?.group.key;
   // Live order can change without changing what the person is looking at or its auth scope.
@@ -206,6 +222,10 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
   const showList = !mobile || !route;
   const showOwner = new Set(groups.map(({ pullRequest }) => pullRequest.owner)).size > 1;
   const hasClosed = rows.some(({ pr }) => pr && resolvePullRequestState(pr).key === 'closed');
+  const backToList = () =>
+    (location.state as { fromList?: boolean } | null)?.fromList === true
+      ? navigate(-1)
+      : navigate(pathFor(), { replace: true });
 
   return (
     <div
@@ -258,6 +278,7 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
                 {t('prPage.active')}
               </button>
             </div>
+            {unknown.length > 0 && <p className="mrpr-status">{t('prPage.unknownStatus')}</p>}
             {filtersHideUnloaded && <p className="mrpr-status">{t('prPage.unloaded')}</p>}
           </header>
           {filtered.map((row) => (
@@ -266,7 +287,12 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
               row={row}
               showOwner={showOwner}
               selected={row === selected}
-              open={() => navigate(pathFor(row.group.pullRequest))}
+              open={() =>
+                navigate(
+                  pathFor(row.group.pullRequest),
+                  mobile ? { state: { fromList: true } } : undefined
+                )
+              }
             />
           ))}
           {groups.length === 0 ? (
@@ -298,7 +324,7 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
             roomId={roomId}
             request={prRef}
             standalone={{
-              onBack: mobile ? () => navigate(pathFor(), { replace: true }) : undefined,
+              onBack: mobile ? backToList : undefined,
               linkedSessions: (
                 <LinkedSessions pullRequest={prRef} sessions={selected?.sessions ?? []} />
               ),
