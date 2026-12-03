@@ -26,15 +26,17 @@ import { pluginRootStyle } from './theme';
 const NO_LINKED_THREADS: readonly LinkedThread[] = [];
 
 // Only the root message is safe for sharing a PR URL in an encrypted room.
-const canLink = (client: MatrixClient, room: Room, userId: string) =>
-  !client.isRoomEncrypted?.(room.roomId) &&
+const canLink = (room: Room, userId: string) =>
+  !room.hasEncryptionStateEvent?.() &&
   !room.currentState.getStateEvents(EventType.RoomEncryption, '') &&
   room.currentState.maySendStateEvent(THREAD_PULL_REQUEST_EVENT_TYPE, userId);
 
 async function recordLink(client: MatrixClient, room: Room, eventId: string, pr: PullRequestRef) {
   try {
     const userId = client.getSafeUserId();
-    if (!canLink(client, room, userId)) return;
+    // Rust crypto may remember encryption even when the live room state doesn't.
+    if (await client.getCrypto()?.isEncryptionEnabledInRoom(room.roomId)) return;
+    if (!canLink(room, userId)) return;
     await client.sendStateEvent(
       room.roomId,
       THREAD_PULL_REQUEST_EVENT_TYPE,
@@ -42,7 +44,7 @@ async function recordLink(client: MatrixClient, room: Room, eventId: string, pr:
       JSON.stringify([eventId, keyOf(pr)])
     );
   } catch {
-    // The URL is already in the sent message, even if recording the link fails.
+    // An encryption lookup failure also skips the state write. The sent message has the URL.
   }
 }
 
@@ -280,7 +282,7 @@ export function NewSessionDialog({
                   {t('newSession.failed')}
                 </p>
               )}
-              {selectedRoom && !canLink(client, selectedRoom, client.getSafeUserId()) && (
+              {selectedRoom && !canLink(selectedRoom, client.getSafeUserId()) && (
                 <p className="mrpr-status">{t('newSession.messageLinkOnly')}</p>
               )}
               <button

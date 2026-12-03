@@ -212,17 +212,30 @@ describe('New session dialog', () => {
     expect(navigate).toHaveBeenCalledExactlyOnceWith(target.roomId, ROOT_ID, undefined);
   });
 
-  it.each(['SDK', 'room state'])(
-    'sends the message without disclosing the link in state when encryption is known through %s',
+  it.each(['room state', 'crypto store', 'crypto failure'])(
+    'sends the message without writing link state in the %s case',
     async (source) => {
       const client = testMatrixClient();
       const target = room(client, 'workshop', 'Workshop');
-      vi.spyOn(client, 'isRoomEncrypted').mockReturnValue(source === 'SDK');
+      type Crypto = NonNullable<ReturnType<MatrixClient['getCrypto']>>;
+      const isEncryptionEnabledInRoom = vi
+        .fn<Crypto['isEncryptionEnabledInRoom']>()
+        .mockResolvedValue(true);
       if (source === 'room state') {
         writeTestState(target, 'm.room.encryption', '', { algorithm: 'm.megolm.v1.aes-sha2' });
+      } else {
+        if (source === 'crypto failure') {
+          isEncryptionEnabledInRoom.mockRejectedValue(new Error('Crypto store unavailable'));
+        }
+        const crypto: Pick<Crypto, 'isEncryptionEnabledInRoom'> = {
+          isEncryptionEnabledInRoom,
+        };
+        vi.spyOn(client, 'getCrypto').mockReturnValue(crypto as Crypto);
       }
       const { view, send, state, prompt } = await setup(client);
-      expect(view.getByText('The PR link will be shared in the message.')).toBeTruthy();
+      if (source === 'room state') {
+        expect(view.getByText('The PR link will be shared in the message.')).toBeTruthy();
+      }
       await type(prompt, 'Review the fixture.');
       await click(view.getByRole('button', { name: 'Start session' }));
       expect(send).toHaveBeenCalledExactlyOnceWith(
@@ -232,6 +245,9 @@ describe('New session dialog', () => {
         expect.any(String)
       );
       expect(state).not.toHaveBeenCalled();
+      if (source !== 'room state') {
+        expect(isEncryptionEnabledInRoom).toHaveBeenCalledWith(target.roomId);
+      }
       expect(navigate).toHaveBeenCalledOnce();
     }
   );
