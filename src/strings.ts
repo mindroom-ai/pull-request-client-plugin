@@ -2,6 +2,8 @@
 // `usePluginTranslation('pull-requests')`.
 export const en = {
   railLabel: 'Pull Requests',
+  railDescription:
+    'Show a Pull Requests button in the sidebar for linked pull requests and their sessions. When hidden, open it from the ⋮ menu in Home.',
   prPage: {
     search: 'Search pull requests',
     all: 'All',

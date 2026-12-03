@@ -31,7 +31,7 @@ Click any pull request link or chip to open it beside the conversation (click ag
 
 - **PR status & worktree branches at a glance:** Compact thread cards display linked PRs with GitHub's native state colors (open, draft, merged, closed) and CI check marks, or the thread's git worktree branch when no PR is linked yet.
 - **Rich hover & thread details:** Hover any PR chip or link for an instant preview card (reviewers, labels, checks, branch status, diff stats), or open the thread header PR menu to browse every linked PR.
-- **Find linked sessions across rooms:** The **Pull Requests** rail page lists linked PRs and their live sessions. Open a session in its room, or start a new one with the PR link included in your prompt.
+- **Find linked sessions across rooms:** Open **Pull Requests** from Home’s **⋮** menu, or enable its rail button in **Settings → Sidebar**. The page lists linked PRs and their live sessions. Open a session in its room, or start a new one with the PR link included in your prompt.
 - **Review diffs without leaving chat:** The in-room side panel includes **Summary**, **Timeline**, and **Code** tabs with a resizable file tree, split or stacked syntax-highlighted diffs, inline review threads, commit selector, and per-file viewed marks.
 - **Merge, update, and manage PRs in place:** Maintainers with write access can merge (merge, squash, or rebase), toggle auto-merge, update branches behind base, mark drafts ready, close or reopen PRs, and safely delete merged branches right from the panel.
 - **Flexible GitHub authentication:** Public repos work read-only out of the box; private repos and write actions work seamlessly through MindRoom's GitHub connection or a personal access token stored in the browser.

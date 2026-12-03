@@ -20,7 +20,7 @@ function usePullRequestsRailState() {
   const groups = useAllLinkedPullRequests();
   const linked = useMemo(() => groups.flatMap(({ threads }) => threads), [groups]);
   const statuses = useThreadStatuses(linked);
-  return { visible: groups.length > 0, dot: statuses.some((status) => Boolean(status?.isActive)) };
+  return { dot: statuses.some((status) => Boolean(status?.isActive)) };
 }
 
 const plugin: ClientPlugin = {
@@ -29,6 +29,7 @@ const plugin: ClientPlugin = {
       id: 'pull-requests',
       path: '',
       label: 'railLabel',
+      description: 'railDescription',
       icon: ({ active }) => (
         <GitPullRequestArrow size={20} strokeWidth={active ? 2.2 : 1.8} aria-hidden="true" />
       ),

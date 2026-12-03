@@ -445,7 +445,7 @@ describe('Pull Requests page', () => {
     expect(view.getByRole('dialog', { name: 'New session on acme/widgets #42' })).toBeTruthy();
   });
 
-  it('exposes the rail when the first PR is linked and follows live activity and unlinking', async () => {
+  it('leaves rail visibility to the host and only shows a dot for active linked sessions', async () => {
     const data = fixture({ linked: false });
     const useRailState = plugin.railTabs![0]!.useState!;
     function State() {
@@ -456,12 +456,12 @@ describe('Pull Requests page', () => {
       plugin,
       client: data.client,
     });
-    expect(view.getByRole('status').textContent).toBe('{"visible":false,"dot":false}');
+    expect(view.getByRole('status').textContent).toBe('{"dot":false}');
     await act(async () => data.link(data.workshop, '$Tune the motor', 42));
-    expect(view.getByRole('status').textContent).toBe('{"visible":true,"dot":false}');
+    expect(view.getByRole('status').textContent).toBe('{"dot":false}');
     activity(activeRoom, '$Tune the motor', 'working');
     view.rerender(<State />);
-    expect(view.getByRole('status').textContent).toBe('{"visible":true,"dot":true}');
+    expect(view.getByRole('status').textContent).toBe('{"dot":true}');
     await act(async () =>
       writeTestState(
         data.workshop,
@@ -470,6 +470,6 @@ describe('Pull Requests page', () => {
         {}
       )
     );
-    expect(view.getByRole('status').textContent).toBe('{"visible":false,"dot":false}');
+    expect(view.getByRole('status').textContent).toBe('{"dot":false}');
   });
 });
