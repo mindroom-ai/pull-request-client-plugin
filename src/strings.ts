@@ -1,6 +1,52 @@
 // The plugin's English strings, `translations.en`; components translate them with
 // `usePluginTranslation('pull-requests')`.
 export const en = {
+  railLabel: 'Pull Requests',
+  railDescription:
+    'Show a Pull Requests button in the sidebar for linked pull requests and their sessions. When hidden, open it from the ⋮ menu in Home.',
+  prPage: {
+    search: 'Search pull requests',
+    all: 'All',
+    active: 'Active',
+    back: 'Back to Pull Requests',
+    none: 'Once a pull request is linked in any MindRoom thread, it will appear here.',
+    noMatches: 'No pull requests match your filters',
+    unloaded:
+      'Some pull requests haven’t been loaded from GitHub yet and may be missing from these results.',
+    unknownStatus:
+      'Pull requests that haven’t been loaded from GitHub yet appear after the status matches.',
+    clear: 'Clear filters',
+    sessionCount_one: '{{count}} session',
+    sessionCount_other: '{{count}} sessions',
+    sessions: 'Linked sessions',
+    noSessions: 'No linked sessions yet.',
+    showResolved: 'Show {{count}} resolved',
+    hideResolved: 'Hide resolved',
+    status: {
+      working: 'Working',
+      needsYou: 'Needs you',
+      later: 'Later',
+      done: 'Done',
+      idle: 'Idle',
+      open: 'Open',
+    },
+  },
+  newSession: {
+    button: '+ New session',
+    title: 'New session on {{owner}}/{{repo}} #{{number}}',
+    close: 'Close',
+    room: 'Room',
+    roomWithAddress: '{{name}} ({{address}})',
+    linkedRoom: '{{name}} (linked)',
+    chooseRoom: 'Choose a room',
+    roomUnavailable: 'This room is no longer writable. Choose another room to continue.',
+    messageLinkOnly: 'The PR link will be shared in the message.',
+    noRooms: 'No joined rooms where you can send messages.',
+    prompt: 'Prompt',
+    start: 'Start session',
+    sending: 'Starting session…',
+    failed: 'Could not start the session. Your prompt is still here; try again.',
+  },
   panelLabel: 'Pull request',
   openInSidePanel: 'Open in side panel',
   openOnGitHub: 'Open on GitHub',

@@ -16,7 +16,12 @@ export const emptyMatrixClient = testMatrixClient();
 
 export function addTestRoom(client: MatrixClient, roomId: string, joined = true) {
   const room = new Room(roomId, client, USER_ID);
-  client.reEmitter.reEmit(room, [RoomStateEvent.Events, RoomEvent.MyMembership, RoomEvent.Name]);
+  client.reEmitter.reEmit(room, [
+    RoomStateEvent.Events,
+    RoomStateEvent.Update,
+    RoomEvent.MyMembership,
+    RoomEvent.Name,
+  ]);
   room.updateMyMembership(joined ? 'join' : 'invite');
   client.store.storeRoom(room);
   client.emit(ClientEvent.Room, room);

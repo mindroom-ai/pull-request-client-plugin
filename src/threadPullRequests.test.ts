@@ -8,10 +8,19 @@ import { renderPluginComponent } from '@mindroom/client-sdk/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 import plugin from './index';
 import {
+  addTestRoom,
+  resolveTestThread,
+  testMatrixClient,
+  writeTestState,
+} from './testing/matrixClient';
+import {
   parseThreadPullRequestLink,
   parseThreadWorktree,
   THREAD_PULL_REQUEST_EVENT_TYPE,
   THREAD_WORKTREE_EVENT_TYPE,
+  useAllLinkedPullRequests,
+  usePullRequestLinkedThreads,
+  type LinkedPullRequestGroup,
   useRoomPullRequests,
   useThreadPullRequests,
   type RoomPullRequests,
@@ -412,5 +421,65 @@ describe('thread worktrees', () => {
     expect(worktree).toBeUndefined();
     await mount(room, '$t2');
     expect(worktree?.branch).toBe('redis-sessions');
+  });
+});
+
+describe('all linked pull requests', () => {
+  it('groups joined rooms by PR and shares live link, resolution and membership updates with the side panel', async () => {
+    const client = testMatrixClient();
+    const a = addTestRoom(client, '!orchard:example.org');
+    const b = addTestRoom(client, '!nursery:example.org', false);
+    const ref = { owner: 'acme', repo: 'widgets', number: 42 };
+    const refKey = 'acme/widgets#42';
+    const url = 'https://github.com/acme/widgets/pull/42';
+    const write = (room: Room, threadId: string, content: object) =>
+      writeTestState(room, THREAD_PULL_REQUEST_EVENT_TYPE, key(threadId, refKey), content);
+    write(a, '$sapling', link(url));
+    write(b, '$seedling', link(url));
+    let groups!: readonly LinkedPullRequestGroup[];
+    let sidePanel!: ReturnType<typeof usePullRequestLinkedThreads>;
+    function Readers() {
+      groups = useAllLinkedPullRequests();
+      sidePanel = usePullRequestLinkedThreads(ref, a.roomId);
+      return null;
+    }
+    const listenerCount = client.listenerCount(RoomStateEvent.Events);
+    const view = await renderPluginComponent(createElement(Readers), {
+      id: 'pull-requests',
+      plugin,
+      client,
+    });
+    expect(client.listenerCount(RoomStateEvent.Events)).toBe(listenerCount + 1);
+    expect(groups).toMatchObject([
+      {
+        key: refKey,
+        pullRequest: ref,
+        threads: [{ roomId: a.roomId, threadId: '$sapling', resolved: false }],
+      },
+    ]);
+    expect(sidePanel.map(({ threadId }) => threadId)).toEqual(['$sapling']);
+    const before = groups;
+    act(() => writeTestState(a, 'm.room.topic', '', { topic: 'Growing widgets' }));
+    expect(groups).toBe(before);
+
+    act(() => {
+      b.updateMyMembership('join');
+      resolveTestThread(a, '$sapling');
+    });
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.threads.map(({ threadId, resolved }) => [threadId, resolved])).toEqual([
+      ['$sapling', true],
+      ['$seedling', false],
+    ]);
+    expect(sidePanel.map(({ threadId }) => threadId)).toEqual(['$seedling', '$sapling']);
+
+    act(() => {
+      write(a, '$sapling', {});
+      b.updateMyMembership('leave');
+    });
+    expect(groups).toEqual([]);
+    expect(sidePanel).toEqual([]);
+    view.unmount();
+    expect(client.listenerCount(RoomStateEvent.Events)).toBe(listenerCount);
   });
 });
