@@ -17,7 +17,11 @@ const linked = (
   ] as const
 ).map(([owner, repo, number]) => ({ pullRequest: { owner, repo, number } }));
 
-function setup(groups = linked, initial: Selection = { owners: [], repos: [] }) {
+function setup(
+  groups = linked,
+  initial: Selection = { owners: [], repos: [] },
+  screenSize: 'Desktop' | 'Mobile' = 'Desktop'
+) {
   function Filter() {
     const [selection, setSelection] = useState(initial);
     const fallbackFocusRef = useRef<HTMLInputElement>(null);
@@ -33,7 +37,7 @@ function setup(groups = linked, initial: Selection = { owners: [], repos: [] }) 
       </>
     );
   }
-  return renderPluginComponent(<Filter />, { id: 'pull-requests', plugin });
+  return renderPluginComponent(<Filter />, { id: 'pull-requests', plugin, screenSize });
 }
 
 const click = (element: HTMLElement) => act(async () => element.click());
@@ -59,11 +63,11 @@ describe('Repository filter', () => {
     await search(field, 'absent');
     expect(view.getByText('No matching repositories')).toBeTruthy();
     await search(field, 'ACME');
-    const acme = view.getByRole('checkbox', { name: 'acme' });
-    const gadgets = view.getByRole('checkbox', { name: 'acme/gadgets' }) as HTMLInputElement;
-    const widgets = view.getByRole('checkbox', { name: 'acme/widgets' }) as HTMLInputElement;
-    expect(acme.parentElement?.textContent).toBe('acme3');
-    expect(widgets.parentElement?.textContent).toBe('widgets2');
+    const checkbox = (name: string, description: string) =>
+      view.getByRole('checkbox', { name, description }) as HTMLInputElement;
+    const acme = checkbox('acme', '3 pull requests');
+    const widgets = checkbox('acme/widgets', '2 pull requests');
+    const gadgets = checkbox('acme/gadgets', '1 pull request');
     expect(view.getAllByRole('checkbox')).toEqual([acme, widgets, gadgets]);
     await press(field, 'ArrowDown');
     expect(document.activeElement).toBe(acme);
@@ -73,7 +77,7 @@ describe('Repository filter', () => {
     await press(acme, 'ArrowDown');
     expect(document.activeElement).toBe(widgets);
     await press(widgets, 'Enter');
-    expect(acme.getAttribute('aria-checked')).toBe('mixed');
+    expect(acme.indeterminate).toBe(true);
     expect(widgets.checked).toBe(false);
     expect(gadgets.checked).toBe(true);
     await press(widgets, 'Escape');
@@ -108,5 +112,19 @@ describe('Repository filter', () => {
     await click(view.getByRole('checkbox', { name: 'northwind', checked: true }));
     expect(view.getByText('No matching repositories')).toBeTruthy();
     expect(view.queryByRole('button', { name: 'Clear' })).toBeNull();
+  });
+
+  it('opens on mobile without focusing search and returns focus to the trigger on Escape', async () => {
+    const view = await setup(linked, undefined, 'Mobile');
+    const trigger = view.getByRole('button', { name: 'Filter repositories' });
+    await click(trigger);
+    const field = view.getByRole('searchbox', { name: 'Filter repositories...' });
+    // Let the focus trap's deferred initial-focus callback run.
+    await act(async () => new Promise((resolve) => window.setTimeout(resolve, 0)));
+    expect(document.activeElement).not.toBe(field);
+
+    await press(document.activeElement!, 'Escape');
+    expect(view.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 });

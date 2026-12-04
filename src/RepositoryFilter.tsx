@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import FocusTrap from 'focus-trap-react';
 import type { RectCords } from 'folds';
 import { ChevronDown } from 'lucide-react';
 import { usePluginTranslation } from '@mindroom/client-sdk/core';
-import { Menu, PopOut } from '@mindroom/client-sdk/ui';
+import { Menu, PopOut, useScreenSize } from '@mindroom/client-sdk/ui';
 import {
   buildRepositoryGroups,
   ownerFilterChecked,
@@ -25,10 +25,13 @@ export function RepositoryFilter({
   fallbackFocusRef: RefObject<HTMLInputElement | null>;
 }) {
   const t = usePluginTranslation('pull-requests');
+  const mobile = useScreenSize() === 'Mobile';
+  const countPrefix = useId();
   const [anchor, setAnchor] = useState<RectCords>();
   const [query, setQuery] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
   useEffect(() => {
     if (anchor || !refocus.current) return;
@@ -110,8 +113,6 @@ export function RepositoryFilter({
     setQuery('');
     return true;
   };
-  const isTrigger = (event: MouseEvent | TouchEvent) =>
-    trigger.current?.contains(event.target as Node) ?? false;
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const { key, target, currentTarget } = event;
     if (key === 'Escape' && query) {
@@ -144,12 +145,11 @@ export function RepositoryFilter({
   const panel = (
     <FocusTrap
       focusTrapOptions={{
-        initialFocus: () => search.current!,
-        fallbackFocus: () => search.current!,
+        initialFocus: mobile ? false : () => search.current!,
+        fallbackFocus: () => (mobile ? menuRef.current! : search.current!),
         preventScroll: true,
         returnFocusOnDeactivate: false,
-        allowOutsideClick: isTrigger,
-        clickOutsideDeactivates: (event: MouseEvent | TouchEvent) => !isTrigger(event) && close(),
+        clickOutsideDeactivates: close,
         // FocusTrap reads its options once; read the input, not the initial query closure.
         escapeDeactivates: () => {
           if (search.current?.value) return false;
@@ -158,7 +158,13 @@ export function RepositoryFilter({
         },
       }}
     >
-      <Menu role="dialog" aria-label={dialogLabel} onKeyDown={handleKeyDown}>
+      <Menu
+        ref={menuRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-label={dialogLabel}
+        onKeyDown={handleKeyDown}
+      >
         <div className="mrpr-root mrpr-repo-panel" style={pluginRootStyle()}>
           <input
             ref={search}
@@ -170,33 +176,41 @@ export function RepositoryFilter({
             onChange={(event) => setQuery(event.currentTarget.value)}
           />
           <div className="mrpr-repo-list">
-            {rows.map((row) => (
-              <label
-                key={row.key}
-                className="mrpr-repo-choice"
-                data-owner={row.header || undefined}
-                data-indent={(grouped && !row.header) || undefined}
-              >
-                <input
-                  type="checkbox"
-                  ref={(node) => {
-                    if (node) node.indeterminate = row.mixed;
-                  }}
-                  checked={row.checked}
-                  aria-checked={row.mixed ? 'mixed' : row.checked}
-                  aria-label={row.label}
-                  onChange={row.toggle}
-                />
-                <span className="mrpr-truncate" title={row.name}>
-                  {row.name}
-                </span>
-                {row.count > 0 && (
-                  <span className="mrpr-repo-count" aria-hidden>
-                    {row.count}
+            {rows.map((row) => {
+              const countId = row.count > 0 ? `${countPrefix}-${row.key}` : undefined;
+              return (
+                <label
+                  key={row.key}
+                  className="mrpr-repo-choice"
+                  data-owner={row.header || undefined}
+                  data-indent={(grouped && !row.header) || undefined}
+                >
+                  <input
+                    type="checkbox"
+                    ref={(node) => {
+                      if (node) node.indeterminate = row.mixed;
+                    }}
+                    checked={row.checked}
+                    aria-label={row.label}
+                    aria-describedby={countId}
+                    onChange={row.toggle}
+                  />
+                  <span className="mrpr-truncate" title={row.name}>
+                    {row.name}
                   </span>
-                )}
-              </label>
-            ))}
+                  {countId && (
+                    <>
+                      <span className="mrpr-repo-count" aria-hidden>
+                        {row.count}
+                      </span>
+                      <span id={countId} className="mrpr-sr-only">
+                        {t('prPage.pullRequestCount', { count: row.count })}
+                      </span>
+                    </>
+                  )}
+                </label>
+              );
+            })}
             {!rows.length && <p className="mrpr-status">{t('prPage.noMatchingRepositories')}</p>}
           </div>
           {hasSelection && (
@@ -229,10 +243,8 @@ export function RepositoryFilter({
         }
         aria-haspopup="dialog"
         aria-expanded={Boolean(anchor)}
-        aria-pressed={hasSelection || undefined}
-        onClick={(event) =>
-          anchor ? close() : setAnchor(event.currentTarget.getBoundingClientRect())
-        }
+        data-active={hasSelection || undefined}
+        onClick={(event) => setAnchor(event.currentTarget.getBoundingClientRect())}
       >
         <span className="mrpr-truncate">{label}</span>
         <ChevronDown className="mrpr-icon mrpr-shrink-0" aria-hidden />

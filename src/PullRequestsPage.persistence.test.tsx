@@ -92,6 +92,25 @@ describe('Pull Requests page persistence and navigation', () => {
     expect(reloaded.getByText('1 / 2')).toBeTruthy();
   });
 
+  it('reloads an anonymous title search without having clicked a PR row', async () => {
+    const { view } = await setup();
+    await view.findByRole('heading', { name: 'Tune the motor controller' });
+    await fill(view.getByRole('searchbox'), 'controller');
+    expect(view.getByLabelText('Current route').textContent).toBe(root);
+    view.unmount();
+
+    // setup makes a new Matrix client and QueryClient, with no authenticated metadata reads.
+    const { view: reloaded } = await setup();
+    expect(reloaded.getByDisplayValue('controller')).toBeTruthy();
+    expect(
+      await reloaded.findByRole('heading', { name: 'Tune the motor controller' })
+    ).toBeTruthy();
+    expect(
+      await reloaded.findByRole('button', { name: /widgets #42.*Tune the motor controller/ })
+    ).toBeTruthy();
+    expect(reloaded.getByText('1 of 2 pull requests')).toBeTruthy();
+  });
+
   it('keeps the fallback PR and its draft when a previously saved PR is relinked', async () => {
     const data = fixture();
     const { view } = await setup(data);
@@ -148,6 +167,31 @@ describe('Pull Requests page persistence and navigation', () => {
     await view.findByRole('button', { name: /widgets #42.*Tune the motor controller/ });
     expect(attempts).toEqual([0, 120]);
     expect(view.getByRole('region', { name: 'Pull Requests' }).scrollTop).toBe(120);
+  });
+
+  it('does not retry a clamped scroll restoration after a keyboard filter change', async () => {
+    const { view } = await setup();
+    await view.findByRole('heading', { name: 'Tune the motor controller' });
+    const list = view.getByRole('region', { name: 'Pull Requests' });
+    await act(async () => {
+      list.scrollTop = 120;
+      list.dispatchEvent(new Event('scroll'));
+    });
+    await click(view.getByRole('link', { name: 'Home rail' }));
+
+    const scrollTop = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!;
+    let clamp = true;
+    vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(function (
+      this: Element,
+      value: number
+    ) {
+      scrollTop.set!.call(this, clamp ? 0 : value);
+    });
+    await click(view.getByRole('link', { name: 'Pull Requests rail' }));
+    clamp = false;
+    await fill(view.getByRole('searchbox'), '#42');
+    expect(view.getByText('1 / 2')).toBeTruthy();
+    expect(view.getByRole('region', { name: 'Pull Requests' }).scrollTop).toBe(0);
   });
 
   it('reads changes from another tab and keeps unlinked repository filters clearable', async () => {

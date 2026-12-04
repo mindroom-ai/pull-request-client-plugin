@@ -188,7 +188,6 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
   const master = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const pendingScroll = useRef<number | undefined>(undefined);
-  const restoringScroll = useRef<number | 'writing' | undefined>(undefined);
   const repositoryGroups = useMemo(
     () => buildRepositoryGroups(groups, owners, repos),
     [groups, owners, repos]
@@ -219,6 +218,7 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
     }
   }
   const filtered = [...matched, ...unknown];
+  const counts = { shown: filtered.length, total: groups.length };
   const route = routePullRequest(params);
   const routeKey = route && keyOf(route);
   // Filters control the list, not an already open detail (which may have an unsent draft).
@@ -242,22 +242,32 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
   const showList = !mobile || !route;
   useLayoutEffect(() => {
     pendingScroll.current = showList ? pullRequestsPageScroll.get(client) : undefined;
-    restoringScroll.current = undefined;
   }, [client, showList]);
   useLayoutEffect(() => {
     const list = master.current;
     const target = pendingScroll.current;
     if (!showList || !list || target === undefined) return;
-    restoringScroll.current = 'writing';
     list.scrollTop = target;
-    // Scroll events may arrive after this effect. Ignore the offset we actually wrote, even if
-    // the browser clamped it while metadata-dependent rows were still loading.
-    restoringScroll.current = list.scrollTop;
     if (target === 0 || list.scrollTop >= target - 1) pendingScroll.current = undefined;
   }, [client, showList, filtered.length]);
   const cancelScrollRestore = () => {
     pendingScroll.current = undefined;
-    restoringScroll.current = undefined;
+  };
+  const updateFilters: typeof update = (change) => {
+    cancelScrollRestore();
+    update(change);
+  };
+  const updateSearch = (search: string) => {
+    // On an anonymous reload, opening this PR supplies the metadata needed for a title search.
+    const selectedKey =
+      !mobile &&
+      params.number === undefined &&
+      selected &&
+      search.trim() &&
+      !rows.some(({ group }) => group.key === pageState.selectedKey)
+        ? selected.group.key
+        : undefined;
+    updateFilters(selectedKey ? { search, selectedKey } : { search });
   };
   const showOwner = new Set(groups.map(({ pullRequest }) => pullRequest.owner)).size > 1;
   const hasClosed = rows.some(({ pr }) => pr && resolvePullRequestState(pr).key === 'closed');
@@ -280,10 +290,8 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
           onTouchStart={cancelScrollRestore}
           onPointerDown={cancelScrollRestore}
           onScroll={(event) => {
-            const top = event.currentTarget.scrollTop;
-            if (restoringScroll.current === 'writing' || restoringScroll.current === top) return;
-            cancelScrollRestore();
-            pullRequestsPageScroll.set(client, top);
+            if (pendingScroll.current !== undefined) return;
+            pullRequestsPageScroll.set(client, event.currentTarget.scrollTop);
           }}
         >
           {rows.map(({ group, latest }) => (
@@ -298,7 +306,14 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
             <div className="mrpr-pr-line">
               <h1>{t('railLabel')}</h1>
               <span className="mrpr-badge mrpr-badge-outline">
-                {hasFilters ? `${filtered.length} / ${groups.length}` : groups.length}
+                <span aria-hidden>
+                  {hasFilters ? t('prPage.filteredCount', counts) : counts.total}
+                </span>
+                <span className="mrpr-sr-only">
+                  {hasFilters
+                    ? t('prPage.filteredCountLabel', counts)
+                    : t('prPage.pullRequestCount', { count: counts.total })}
+                </span>
               </span>
             </div>
             <input
@@ -308,7 +323,7 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
               aria-label={t('prPage.search')}
               placeholder={t('prPage.search')}
               value={search}
-              onChange={(event) => update({ search: event.currentTarget.value })}
+              onChange={(event) => updateSearch(event.currentTarget.value)}
             />
             <div className="mrpr-pr-filters">
               {PR_STATES.filter((item) => item !== 'closed' || hasClosed || state === 'closed').map(
@@ -318,7 +333,7 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
                     type="button"
                     key={item}
                     aria-pressed={state === item}
-                    onClick={() => update({ state: item })}
+                    onClick={() => updateFilters({ state: item })}
                   >
                     {t(item === 'all' ? 'prPage.all' : `state.${item}`)}
                   </button>
@@ -328,14 +343,14 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
                 className="mrpr-button"
                 type="button"
                 aria-pressed={active}
-                onClick={() => update({ active: !active })}
+                onClick={() => updateFilters({ active: !active })}
               >
                 {t('prPage.active')}
               </button>
               <RepositoryFilter
                 groups={repositoryGroups}
                 selection={pageState}
-                onChange={update}
+                onChange={updateFilters}
                 fallbackFocusRef={searchInput}
               />
             </div>
@@ -368,7 +383,13 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
                   className="mrpr-button"
                   type="button"
                   onClick={() =>
-                    update({ search: '', state: 'all', active: false, owners: [], repos: [] })
+                    updateFilters({
+                      search: '',
+                      state: 'all',
+                      active: false,
+                      owners: [],
+                      repos: [],
+                    })
                   }
                 >
                   {t('prPage.clear')}

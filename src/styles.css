@@ -3157,7 +3157,7 @@ button.mrpr-thread-menu-item[aria-current='true'] {
 .mrpr-pr-filters .mrpr-button {
   border-radius: 2rem;
 }
-.mrpr-pr-filters [aria-pressed='true'],
+.mrpr-pr-filters :is([aria-pressed='true'], [data-active='true']),
 .mrpr-pr-row[aria-current='true'] {
   border-color: var(--pr-primary-container-line);
   background: var(--pr-surface-subtle);

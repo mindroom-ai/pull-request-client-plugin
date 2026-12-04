@@ -67,9 +67,12 @@ const API = 'https://api.github.com';
 const PAGE_SIZE = 100;
 const MAX_PAGES = 30;
 const LIST_PAGES = 10;
-const OWNER = /^[A-Za-z0-9-]{1,39}$/;
-const REPO = /^[A-Za-z0-9._-]{1,100}$/;
-const NUMBER = /^[1-9][0-9]*$/;
+export const OWNER_PATTERN = '[A-Za-z0-9-]{1,39}';
+export const REPO_PATTERN = '[A-Za-z0-9._-]{1,100}';
+export const PR_NUMBER_PATTERN = '[1-9][0-9]*';
+const OWNER = new RegExp(`^${OWNER_PATTERN}$`);
+const REPO = new RegExp(`^${REPO_PATTERN}$`);
+const NUMBER = new RegExp(`^${PR_NUMBER_PATTERN}$`);
 const JSON_MEDIA = 'application/vnd.github+json';
 // The same JSON with each body also as GitHub's HTML (`body_html`), whose images have addresses
 // that load: a private repository's attachments are signed there.

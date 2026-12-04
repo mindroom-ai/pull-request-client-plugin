@@ -2,7 +2,7 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { usePluginStorage } from '@mindroom/client-sdk/core';
 import { useMatrixClient } from '@mindroom/client-sdk/matrix';
 import type { MatrixClient } from 'matrix-js-sdk';
-import type { PullRequestRef } from './github';
+import { OWNER_PATTERN, REPO_PATTERN, PR_NUMBER_PATTERN, type PullRequestRef } from './github';
 import type { PullRequestStateKey } from './presentation';
 import type { LinkedPullRequestGroup } from './threadPullRequests';
 
@@ -16,11 +16,10 @@ export type PullRequestsPageState = RepoFilter & {
 
 export const PR_STATES = ['all', 'open', 'draft', 'merged', 'closed'] as const;
 const KEY = 'prPage:state';
-const OWNER = '[a-z0-9-]{1,39}';
-const REPO = `${OWNER}/[a-z0-9._-]{1,100}`;
-const OWNER_KEY = new RegExp(`^${OWNER}$`, 'i');
-const REPO_KEY = new RegExp(`^${REPO}$`, 'i');
-const PR_KEY = new RegExp(`^${REPO}#([1-9][0-9]*)$`, 'i');
+const REPOSITORY = `${OWNER_PATTERN}/${REPO_PATTERN}`;
+const OWNER_KEY = new RegExp(`^${OWNER_PATTERN}$`);
+const REPO_KEY = new RegExp(`^${REPOSITORY}$`);
+const PR_KEY = new RegExp(`^${REPOSITORY}#(${PR_NUMBER_PATTERN})$`);
 const keys = (value: unknown, pattern: RegExp) =>
   Array.isArray(value)
     ? [
@@ -51,7 +50,7 @@ function readState(raw: string | null): PullRequestsPageState {
   };
 }
 
-const fallback = new WeakMap<MatrixClient, PullRequestsPageState>();
+const fallback = new WeakMap<MatrixClient, string>();
 export const pullRequestsPageScroll = new WeakMap<MatrixClient, number>();
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
@@ -70,18 +69,14 @@ export function usePullRequestsPageState() {
     subscribe,
     () => fallback.get(client) ?? storage.getItem(KEY)
   );
-  const pageState = useMemo(
-    () => (typeof snapshot === 'object' && snapshot !== null ? snapshot : readState(snapshot)),
-    [snapshot]
-  );
+  const pageState = useMemo(() => readState(snapshot), [snapshot]);
   const update = useCallback(
     (change: Partial<PullRequestsPageState>) => {
       // Merge against the latest snapshot, including writes by other tabs since render.
-      const current = fallback.get(client) ?? readState(storage.getItem(KEY));
-      const next = { ...current, ...change };
-      const serialized = JSON.stringify(next);
-      if (serialized === JSON.stringify(current)) return;
-      if (storage.setItem(KEY, serialized)) fallback.delete(client);
+      const current = readState(fallback.get(client) ?? storage.getItem(KEY));
+      const next = JSON.stringify({ ...current, ...change });
+      if (next === JSON.stringify(current)) return;
+      if (storage.setItem(KEY, next)) fallback.delete(client);
       else fallback.set(client, next);
       listeners.forEach((listener) => listener());
     },
