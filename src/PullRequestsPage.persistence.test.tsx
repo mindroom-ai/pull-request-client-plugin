@@ -111,6 +111,14 @@ describe('Pull Requests page persistence and navigation', () => {
     expect(reloaded.getByText('1 of 2 pull requests')).toBeTruthy();
   });
 
+  it('uses a singular filtered count label when there is one linked PR', async () => {
+    const data = fixture({ linked: false });
+    data.link(data.workshop, '$Tune the motor', 42);
+    const { view } = await setup(data);
+    await fill(view.getByRole('searchbox'), '#42');
+    expect(view.getByText('1 of 1 pull request')).toBeTruthy();
+  });
+
   it('keeps the fallback PR and its draft when a previously saved PR is relinked', async () => {
     const data = fixture();
     const { view } = await setup(data);
@@ -192,6 +200,39 @@ describe('Pull Requests page persistence and navigation', () => {
     await fill(view.getByRole('searchbox'), '#42');
     expect(view.getByText('1 / 2')).toBeTruthy();
     expect(view.getByRole('region', { name: 'Pull Requests' }).scrollTop).toBe(0);
+  });
+
+  it('remembers keyboard scrolling after a clamped scroll restoration', async () => {
+    const { view } = await setup();
+    const home = view.getByRole('link', { name: 'Home rail' });
+    const rail = view.getByRole('link', { name: 'Pull Requests rail' });
+    const list = () => view.getByRole('region', { name: 'Pull Requests' });
+    const scroll = (top: number) =>
+      act(async () => {
+        const master = list();
+        master.scrollTop = top;
+        master.dispatchEvent(new Event('scroll'));
+      });
+    await scroll(2000);
+    await click(home);
+
+    const scrollTop = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!;
+    vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(function (
+      this: Element,
+      value: number
+    ) {
+      scrollTop.set!.call(this, Math.min(value, 1500));
+    });
+    await click(rail);
+    expect(list().scrollTop).toBe(1500);
+
+    const row = view.getByRole('button', { name: /widgets #42/ });
+    row.focus();
+    await press(row, 'PageUp');
+    await scroll(1000); // Simulate PageUp's default browser scroll in jsdom.
+    await click(home);
+    await click(rail);
+    expect(list().scrollTop).toBe(1000);
   });
 
   it('reads changes from another tab and keeps unlinked repository filters clearable', async () => {

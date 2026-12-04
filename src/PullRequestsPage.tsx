@@ -27,6 +27,8 @@ import { pluginRootStyle } from './theme';
 import { keyOf, useAllLinkedPullRequests, type LinkedPullRequestGroup } from './threadPullRequests';
 import { RoomGitHub, useGitHubAccess } from './token';
 
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+
 const pathFor = (ref?: PullRequestRef) =>
   pluginRoutePath('pull-requests', ref ? `${ref.owner}/${ref.repo}/${ref.number}` : '');
 
@@ -289,6 +291,9 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
           onWheel={cancelScrollRestore}
           onTouchStart={cancelScrollRestore}
           onPointerDown={cancelScrollRestore}
+          onKeyDown={(event) => {
+            if (SCROLL_KEYS.has(event.key)) cancelScrollRestore();
+          }}
           onScroll={(event) => {
             if (pendingScroll.current !== undefined) return;
             pullRequestsPageScroll.set(client, event.currentTarget.scrollTop);
@@ -311,7 +316,7 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
                 </span>
                 <span className="mrpr-sr-only">
                   {hasFilters
-                    ? t('prPage.filteredCountLabel', counts)
+                    ? t('prPage.filteredCountLabel', { ...counts, count: counts.total })
                     : t('prPage.pullRequestCount', { count: counts.total })}
                 </span>
               </span>
