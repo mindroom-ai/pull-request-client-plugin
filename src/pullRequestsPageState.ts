@@ -50,41 +50,38 @@ function readState(raw: string | null): PullRequestsPageState {
   };
 }
 
-const fallback = new WeakMap<MatrixClient, string>();
+const fallback = new WeakMap<MatrixClient, { base: string | null; value: string }>();
 export const pullRequestsPageScroll = new WeakMap<MatrixClient, number>();
 const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  window.addEventListener('storage', listener);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener('storage', listener);
+  };
+}
+
+function readRaw(client: MatrixClient, stored: string | null) {
+  const entry = fallback.get(client);
+  return entry && entry.base === stored ? entry.value : stored;
+}
 
 export function usePullRequestsPageState() {
   const client = useMatrixClient();
   const storage = usePluginStorage('pull-requests');
-  const subscribe = useCallback(
-    (listener: () => void) => {
-      const onStorage = () => {
-        fallback.delete(client);
-        listener();
-      };
-      listeners.add(listener);
-      window.addEventListener('storage', onStorage);
-      return () => {
-        listeners.delete(listener);
-        window.removeEventListener('storage', onStorage);
-      };
-    },
-    [client]
-  );
-  const snapshot = useSyncExternalStore(
-    subscribe,
-    () => fallback.get(client) ?? storage.getItem(KEY)
-  );
+  const snapshot = useSyncExternalStore(subscribe, () => readRaw(client, storage.getItem(KEY)));
   const pageState = useMemo(() => readState(snapshot), [snapshot]);
   const update = useCallback(
     (change: Partial<PullRequestsPageState>) => {
       // Merge against the latest snapshot, including writes by other tabs since render.
-      const current = readState(fallback.get(client) ?? storage.getItem(KEY));
+      const stored = storage.getItem(KEY);
+      const current = readState(readRaw(client, stored));
       const next = JSON.stringify({ ...current, ...change });
       if (next === JSON.stringify(current)) return;
       if (storage.setItem(KEY, next)) fallback.delete(client);
-      else fallback.set(client, next);
+      else fallback.set(client, { base: stored, value: next });
       listeners.forEach((listener) => listener());
     },
     [client, storage]
