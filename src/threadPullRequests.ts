@@ -80,14 +80,8 @@ export function parseThreadPullRequestLink(
   } catch {
     return undefined;
   }
-  if (parsed === undefined) return undefined;
-  const pullRequest = {
-    ...parsed,
-    owner: parsed.owner.toLowerCase(),
-    repo: parsed.repo.toLowerCase(),
-  };
-  if (keyOf(pullRequest) !== refKey) return undefined;
-  return { threadId, pullRequest, setAt: typeof setAt === 'string' ? setAt : '' };
+  if (!parsed || keyOf(parsed) !== refKey) return undefined;
+  return { threadId, pullRequest: parsed, setAt: typeof setAt === 'string' ? setAt : '' };
 }
 
 // What the backend plugin stores, and reads back, in a worktree's path, branch and repository:
@@ -124,7 +118,14 @@ function readRoom(room: Room): RoomPullRequests {
   const links: ThreadPullRequestLink[] = [];
   for (const event of room.currentState.getStateEvents(THREAD_PULL_REQUEST_EVENT_TYPE)) {
     const link = parseThreadPullRequestLink(event.getStateKey() ?? '', event.getContent());
-    if (link !== undefined) links.push(link);
+    if (link) {
+      // Keep per-thread references canonical; the PR page's index uses the link's display casing.
+      const { owner, repo, number } = link.pullRequest;
+      links.push({
+        ...link,
+        pullRequest: { owner: owner.toLowerCase(), repo: repo.toLowerCase(), number },
+      });
+    }
   }
   links.sort((a, b) => (a.setAt < b.setAt ? -1 : a.setAt > b.setAt ? 1 : 0));
   const byThread = new Map<string, PullRequestRef[]>();

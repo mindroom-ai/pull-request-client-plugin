@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { Suspense } from 'react';
 import {
+  Link,
   MemoryRouter,
   Route,
   Routes,
@@ -73,14 +74,15 @@ function fixture({ linked = true } = {}) {
     room: typeof workshop,
     id: string,
     number: number,
-    setAt = '2026-10-01T00:00:00Z'
+    setAt = '2026-10-01T00:00:00Z',
+    repository = 'acme/widgets'
   ) =>
     writeTestState(
       room,
       THREAD_PULL_REQUEST_EVENT_TYPE,
-      JSON.stringify([id, `acme/widgets#${number}`]),
+      JSON.stringify([id, `${repository.toLowerCase()}#${number}`]),
       {
-        url: `https://github.com/acme/widgets/pull/${number}`,
+        url: `https://github.com/${repository}/pull/${number}`,
         set_at: setAt,
       }
     );
@@ -130,6 +132,8 @@ function Probe() {
       >
         {location.pathname}
       </output>
+      <Link to="/home">Home rail</Link>
+      <Link to={root}>Pull Requests rail</Link>
       <button type="button" onClick={() => go(-1)}>
         Browser Back
       </button>
@@ -141,6 +145,7 @@ const router = (path: string) => (
     <Probe />
     <Suspense fallback={null}>
       <Routes>
+        <Route path="/home" element={<h1>Home</h1>} />
         <Route path={root} element={<Page kind={0} />} />
         <Route path={`${root}/:owner/:repo/:number`} element={<Page kind={1} />} />
       </Routes>
@@ -169,22 +174,31 @@ const search = (input: HTMLElement, value: string) =>
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
+const press = (element: Element, key: string) =>
+  act(async () => {
+    element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
 const prReads = () =>
   github.mock.calls.map(([url]) => url).filter((url) => /\/pulls\/\d+$/.test(url));
 
 beforeEach(() => {
+  localStorage.clear();
   statuses.clear();
   servers.clear();
   navigate.mockClear();
   github.mockClear();
   vi.stubGlobal('fetch', github);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('Pull Requests page', () => {
   it('opens the working PR first on desktop and reads other PRs only on selection without auth', async () => {
     const { view } = await setup();
     const first = await view.findByRole('button', { name: /widgets #42/ });
+    expect(view.queryByRole('button', { name: /^Filter repositories/ })).toBeNull();
     const second = view.getByRole('button', { name: /widgets #43/ });
     expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(first.getAttribute('aria-current')).toBe('true');
@@ -213,6 +227,170 @@ describe('Pull Requests page', () => {
       'true'
     );
     expect(await view.findByRole('heading', { name: 'Tune the motor controller' })).toBeTruthy();
+  });
+
+  it('restores selection, filters and scroll after leaving; a fresh client keeps the PR through sync', async () => {
+    const data = fixture();
+    data.link(data.nursery, '$Upgrade the jig', 44, undefined, 'Acme/gadgets');
+    const { view } = await setup(data);
+    await click(await view.findByRole('button', { name: /widgets #43/ }));
+    await view.findByRole('heading', { name: 'Inspect the bearings' });
+    await click(view.getByRole('button', { name: 'Draft' }));
+    await click(view.getByRole('button', { name: 'Active' }));
+    await search(view.getByRole('searchbox', { name: 'Search pull requests' }), '#42');
+    await click(view.getByRole('button', { name: 'Filter repositories' }));
+    expect(view.queryByRole('checkbox', { name: /^acme$/i })).toBeNull();
+    await click(view.getByRole('checkbox', { name: /widgets/ }));
+    const list = view.getByRole('region', { name: 'Pull Requests' });
+    await act(async () => {
+      list.scrollTop = 120;
+      list.dispatchEvent(new Event('scroll'));
+    });
+
+    await click(view.getByRole('link', { name: 'Home rail' }));
+    expect(view.queryByRole('region', { name: 'Pull Requests' })).toBeNull();
+    await click(view.getByRole('link', { name: 'Pull Requests rail' }));
+    expect(view.getByRole('region', { name: 'Pull Requests' }).scrollTop).toBe(120);
+    expect(await view.findByRole('heading', { name: 'Inspect the bearings' })).toBeTruthy();
+    view.unmount();
+
+    const syncing = fixture({ linked: false });
+    const { view: reloaded } = await setup(syncing);
+    expect(reloaded.getByDisplayValue('#42')).toBeTruthy();
+    expect(reloaded.getByRole('button', { name: 'Draft', pressed: true })).toBeTruthy();
+    expect(reloaded.getByRole('button', { name: 'Active', pressed: true })).toBeTruthy();
+    expect(reloaded.getByRole('button', { name: 'Filter repositories: widgets' })).toBeTruthy();
+    expect(reloaded.getByText('0 / 0')).toBeTruthy();
+    await act(async () => {
+      syncing.link(syncing.workshop, '$Tune the motor', 42);
+      syncing.link(syncing.nursery, '$Inspect the bearings', 43);
+    });
+    expect(await reloaded.findByRole('heading', { name: 'Inspect the bearings' })).toBeTruthy();
+    expect(reloaded.getByText('1 / 2')).toBeTruthy();
+  });
+
+  it('searches and navigates the grouped checklist, narrows an org, and clears all filters', async () => {
+    const data = fixture();
+    data.link(data.nursery, '$Upgrade the jig', 44, undefined, 'Acme/Gadgets');
+    data.link(data.nursery, '$Paint the hub', 45, undefined, 'Northwind/Widgets');
+    const { view } = await setup(data, root, 'Mobile');
+    const trigger = view.getByRole('button', { name: 'Filter repositories' });
+    expect(trigger.textContent).toBe('Repositories');
+    await click(trigger);
+    const dialog = view.getByRole('dialog', { name: 'Filter repositories' });
+    const field = view.getByRole('searchbox', { name: 'Filter repositories...' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(field));
+    await search(field, 'absent');
+    expect(view.getByText('No matching repositories')).toBeTruthy();
+    await search(field, 'ACME');
+    const acme = view.getByRole('checkbox', { name: /^acme$/i });
+    const gadgets = view.getByRole('checkbox', { name: /acme\/gadgets/i }) as HTMLInputElement;
+    const widgets = view.getByRole('checkbox', { name: /acme\/widgets/i }) as HTMLInputElement;
+    expect(acme.parentElement?.textContent).toBe('acme3');
+    expect(widgets.parentElement?.textContent).toBe('widgets2');
+    expect(view.getAllByRole('checkbox')).toEqual([acme, widgets, gadgets]);
+    await press(field, 'ArrowDown');
+    expect(document.activeElement).toBe(acme);
+    await press(acme, 'Enter');
+    expect(trigger.textContent).toBe('acme');
+    expect(widgets.checked && gadgets.checked).toBe(true);
+    expect(view.getByText('3 / 4')).toBeTruthy();
+    await press(acme, 'ArrowDown');
+    expect(document.activeElement).toBe(widgets);
+    await press(widgets, 'Enter');
+    expect(acme.getAttribute('aria-checked')).toBe('mixed');
+    expect(widgets.checked).toBe(false);
+    expect(gadgets.checked).toBe(true);
+    expect(view.getByText('1 / 4')).toBeTruthy();
+    await press(widgets, 'Escape');
+    expect((field as HTMLInputElement).value).toBe('');
+    expect(view.getByRole('dialog')).toBe(dialog);
+    const northwind = view.getByRole('checkbox', { name: /^northwind$/i });
+    await click(northwind);
+    expect(trigger.textContent).toBe('2 repos');
+    await click(acme);
+    expect(trigger.textContent).toBe('2 orgs');
+    await search(field, 'widgets');
+    const otherWidgets = view.getByRole('checkbox', { name: /northwind\/widgets/i });
+    expect(view.getAllByRole('checkbox')).toEqual([acme, widgets, northwind, otherWidgets]);
+    await press(field, 'ArrowUp');
+    const clear = view.getByRole('button', { name: 'Clear' });
+    expect(document.activeElement).toBe(clear);
+    await click(clear);
+    expect(document.activeElement).toBe(field);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    await click(otherWidgets);
+    expect(trigger.textContent).toBe('Northwind/Widgets');
+    expect(trigger.title).toBe('Northwind/Widgets');
+    await press(field, 'Escape');
+    await press(field, 'Escape');
+    expect(view.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    await click(view.getByRole('button', { name: 'Merged' }));
+    await click(view.getByRole('button', { name: 'Active' }));
+    await search(view.getByRole('searchbox'), 'nothing');
+    expect(view.getByText('0 / 4')).toBeTruthy();
+    await click(view.getByRole('button', { name: 'Clear filters' }));
+    expect(trigger.textContent).toBe('Repositories');
+    expect(view.getByRole('button', { name: 'All', pressed: true })).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Active', pressed: false })).toBeTruthy();
+    expect((view.getByRole('searchbox') as HTMLInputElement).value).toBe('');
+    expect(view.getAllByRole('button', { name: /#4[2-5]/ })).toHaveLength(4);
+  });
+
+  it('reads changes from another tab and keeps unlinked repository filters clearable', async () => {
+    const { view, client } = await setup(fixture(), root, 'Mobile');
+    const key = `mindroom.plugin:${encodeURIComponent(client.getSafeUserId())}/pull-requests/prPage:state`;
+    const receive = (newValue: string) =>
+      act(async () => {
+        localStorage.setItem(key, newValue);
+        window.dispatchEvent(
+          new StorageEvent('storage', { key, newValue, storageArea: localStorage })
+        );
+      });
+    await receive('{broken json');
+    expect(view.getByRole('button', { name: 'All', pressed: true })).toBeTruthy();
+    await receive(
+      JSON.stringify({
+        search: 3,
+        state: 'invalid',
+        active: 'true',
+        owners: [null, 'NORTHWIND', 'northwind'],
+        repos: ['ACME/Gadgets', 3, 'acme/gadgets'],
+      })
+    );
+    expect(view.getByText('0 / 2')).toBeTruthy();
+    const trigger = view.getByRole('button', { name: 'Filter repositories: 2 repos' });
+    await click(trigger);
+    expect(view.getByRole('checkbox', { name: 'northwind', checked: true })).toBeTruthy();
+    expect(view.getByRole('checkbox', { name: 'acme/gadgets', checked: true })).toBeTruthy();
+    await click(view.getByRole('button', { name: 'Clear' }));
+    expect(view.getByRole('dialog')).toBeTruthy();
+    await press(view.getByRole('searchbox', { name: 'Filter repositories...' }), 'Escape');
+    expect(view.queryByRole('button', { name: /^Filter repositories/ })).toBeNull();
+    expect(view.getByRole('button', { name: /widgets #42/ })).toBeTruthy();
+  });
+
+  it('keeps state for the current Matrix client when storage is full', async () => {
+    const { view } = await setup();
+    const write = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key.endsWith('/prPage:state')) throw new DOMException('Full', 'QuotaExceededError');
+      write.call(this, key, value);
+    });
+    await click(await view.findByRole('button', { name: /widgets #43/ }));
+    await search(view.getByRole('searchbox'), '#43');
+    await click(view.getByRole('link', { name: 'Home rail' }));
+    await click(view.getByRole('link', { name: 'Pull Requests rail' }));
+    expect(await view.findByRole('heading', { name: 'Inspect the bearings' })).toBeTruthy();
+    expect(view.getByDisplayValue('#43')).toBeTruthy();
+    view.unmount();
+    const fresh = await setup();
+    expect(
+      await fresh.view.findByRole('heading', { name: 'Tune the motor controller' })
+    ).toBeTruthy();
+    expect(fresh.view.queryByDisplayValue('#43')).toBeNull();
   });
 
   it('does not push a duplicate history entry when clicking the PR already in the URL', async () => {
@@ -405,6 +583,12 @@ describe('Pull Requests page', () => {
     expect(await view.findByRole('heading', { name: 'Pull Requests' })).toBeTruthy();
     expect(view.queryByRole('region', { name: 'Linked sessions' })).toBeNull();
     expect(prReads()).toEqual([]);
+    await search(view.getByRole('searchbox'), '#42');
+    await act(async () => {
+      const list = view.getByRole('region', { name: 'Pull Requests' });
+      list.scrollTop = 96;
+      list.dispatchEvent(new Event('scroll'));
+    });
     await click(view.getByRole('button', { name: /widgets #42/ }));
     expect(view.queryByRole('heading', { name: 'Pull Requests' })).toBeNull();
     await click(view.getByRole('button', { name: /Tune the motor.*Working/ }));
@@ -413,6 +597,9 @@ describe('Pull Requests page', () => {
     expect(view.getByLabelText('Current route').textContent).toBe(root);
     expect(view.getByLabelText('Current route').getAttribute('data-navigation-type')).toBe('POP');
     expect(view.getByRole('heading', { name: 'Pull Requests' })).toBeTruthy();
+    expect(view.getByDisplayValue('#42')).toBeTruthy();
+    expect(view.getByRole('region', { name: 'Pull Requests' }).scrollTop).toBe(96);
+    expect(view.queryByRole('region', { name: 'Linked sessions' })).toBeNull();
   });
 
   it('replaces a directly opened mobile detail route with the list', async () => {

@@ -124,16 +124,12 @@ describe('parseThreadPullRequestLink', () => {
     });
   });
 
-  it('lower-cases the owner and repository of the url', () => {
+  it('preserves display casing while matching the canonical PR key', () => {
     const parsed = parseThreadPullRequestLink(
-      key('$t1', 'mindroom-ai/mindroom-chat#412'),
-      link('https://github.com/Mindroom-AI/mindroom-chat/pull/412/files')
+      key('$t1', 'acme/widgets#412'),
+      link('https://github.com/Acme/WIDGETS/pull/412/files')
     );
-    expect(parsed?.pullRequest).toEqual({
-      owner: 'mindroom-ai',
-      repo: 'mindroom-chat',
-      number: 412,
-    });
+    expect(parsed?.pullRequest).toEqual({ owner: 'Acme', repo: 'WIDGETS', number: 412 });
   });
 
   it('rejects an unlinked event, a malformed key, a foreign url and a mismatched key', () => {

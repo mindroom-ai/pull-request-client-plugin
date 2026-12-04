@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { CircleDashed } from 'lucide-react';
 import {
@@ -6,19 +6,23 @@ import {
   usePluginTranslation,
   type PluginPageProps,
 } from '@mindroom/client-sdk/core';
+import { useMatrixClient } from '@mindroom/client-sdk/matrix';
 import { useThreadStatuses } from '@mindroom/client-sdk/room';
 import { useScreenSize } from '@mindroom/client-sdk/ui';
 import { parsePullRequestUrl, type PullRequest, type PullRequestRef } from './github';
 import { LinkedSessions } from './LinkedSessions';
-import {
-  PullRequestDiffStat,
-  RelativeTime,
-  resolvePullRequestState,
-  type PullRequestStateKey,
-} from './presentation';
+import { PullRequestDiffStat, RelativeTime, resolvePullRequestState } from './presentation';
 import PullRequestPanel from './PullRequestPanel';
+import {
+  buildRepositoryGroups,
+  matchesRepoFilter,
+  PR_STATES,
+  pullRequestsPageScroll,
+  usePullRequestsPageState,
+} from './pullRequestsPageState';
 import { describeSession, newestSessionFirst } from './pullRequestSessions';
 import { answerOf, cardRefetch, usePullRequests } from './queries';
+import { RepositoryFilter } from './RepositoryFilter';
 import { pluginRootStyle } from './theme';
 import { keyOf, useAllLinkedPullRequests, type LinkedPullRequestGroup } from './threadPullRequests';
 import { RoomGitHub, useGitHubAccess } from './token';
@@ -159,12 +163,11 @@ function PRListCard({
   );
 }
 
-const STATES = ['open', 'draft', 'merged', 'closed'] as const;
-
 export default function PullRequestsPage({ params }: PluginPageProps) {
   const t = usePluginTranslation('pull-requests');
   const navigate = useNavigate();
   const location = useLocation();
+  const client = useMatrixClient();
   const mobile = useScreenSize() === 'Mobile';
   const groups = useAllLinkedPullRequests();
   const [metadata, setMetadata] = useState<ReadonlyMap<string, Metadata>>(() => new Map());
@@ -177,19 +180,25 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
       return next;
     });
   }, []);
-  const [search, setSearch] = useState('');
-  const [state, setState] = useState<'all' | PullRequestStateKey>('all');
-  const [active, setActive] = useState(false);
-  const [rootKey, setRootKey] = useState<string>();
+  const [pageState, update] = usePullRequestsPageState();
+  const { search, state, active, owners, repos } = pageState;
+  const [rootKey, setRootKey] = useState<string | undefined>(() => pageState.selectedKey);
+  const master = useRef<HTMLElement>(null);
+  const repositoryGroups = useMemo(
+    () => buildRepositoryGroups(groups, owners, repos),
+    [groups, owners, repos]
+  );
   const [open, setOpen] = useState<{ key?: string; roomId: string }>({ roomId: '' });
   const rows = useRows(groups, metadata);
   const filter = search.trim().toLowerCase();
+  const hasFilters = Boolean(filter || state !== 'all' || active || owners.length || repos.length);
   const matched: Row[] = [];
   const unknown: Row[] = [];
   let filtersHideUnloaded = false;
   for (const row of rows) {
     if (active && !row.active) continue;
     const { group, pr, roomNames } = row;
+    if (!matchesRepoFilter(group.pullRequest, owners, repos)) continue;
     const { owner, repo, number } = group.pullRequest;
     const matchesSearch =
       !filter ||
@@ -216,7 +225,13 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
   const prRef = selected?.group.pullRequest ?? route;
   const openKey = routeKey ?? selected?.group.key;
   // Explicit URLs must not replace the selection we restore on browser Back to the root.
-  if (!mobile && params.number === undefined && rootKey !== openKey) setRootKey(openKey);
+  if (!mobile && params.number === undefined && openKey !== undefined && rootKey !== openKey) {
+    setRootKey(openKey);
+  }
+  // Save local navigation, not a selection change received from a different tab.
+  useEffect(() => {
+    if (openKey !== undefined) update({ selectedKey: openKey });
+  }, [openKey, update]);
   // Live order can change without changing what the person is looking at or its auth scope.
   const roomId =
     open.key === openKey && selected?.group.threads.some((entry) => entry.roomId === open.roomId)
@@ -224,7 +239,12 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
       : (selected?.latest?.entry.roomId ?? '');
   if (open.key !== openKey || open.roomId !== roomId) setOpen({ key: openKey, roomId });
   const showList = !mobile || !route;
-  const showOwner = new Set(groups.map(({ pullRequest }) => pullRequest.owner)).size > 1;
+  useLayoutEffect(() => {
+    if (showList && master.current)
+      master.current.scrollTop = pullRequestsPageScroll.get(client) ?? 0;
+  }, [client, showList]);
+  const showOwner =
+    new Set(groups.map(({ pullRequest }) => pullRequest.owner.toLowerCase())).size > 1;
   const hasClosed = rows.some(({ pr }) => pr && resolvePullRequestState(pr).key === 'closed');
   const backToList = () =>
     (location.state as { fromList?: boolean } | null)?.fromList === true
@@ -237,7 +257,12 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
       style={pluginRootStyle()}
     >
       {showList && (
-        <section className="mrpr-pr-master" aria-label={t('railLabel')}>
+        <section
+          ref={master}
+          className="mrpr-pr-master"
+          aria-label={t('railLabel')}
+          onScroll={(event) => pullRequestsPageScroll.set(client, event.currentTarget.scrollTop)}
+        >
           {rows.map(({ group, latest }) => (
             <RoomGitHub
               key={group.key}
@@ -249,7 +274,9 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
           <header className="mrpr-pr-list-header">
             <div className="mrpr-pr-line">
               <h1>{t('railLabel')}</h1>
-              <span className="mrpr-badge mrpr-badge-outline">{groups.length}</span>
+              <span className="mrpr-badge mrpr-badge-outline">
+                {hasFilters ? `${filtered.length} / ${groups.length}` : groups.length}
+              </span>
             </div>
             <input
               className="mrpr-input"
@@ -257,30 +284,31 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
               aria-label={t('prPage.search')}
               placeholder={t('prPage.search')}
               value={search}
-              onChange={(event) => setSearch(event.currentTarget.value)}
+              onChange={(event) => update({ search: event.currentTarget.value })}
             />
             <div className="mrpr-pr-filters">
-              {(['all', ...STATES] as const)
-                .filter((item) => item !== 'closed' || hasClosed || state === 'closed')
-                .map((item) => (
+              {PR_STATES.filter((item) => item !== 'closed' || hasClosed || state === 'closed').map(
+                (item) => (
                   <button
                     className="mrpr-button"
                     type="button"
                     key={item}
                     aria-pressed={state === item}
-                    onClick={() => setState(item)}
+                    onClick={() => update({ state: item })}
                   >
                     {t(item === 'all' ? 'prPage.all' : `state.${item}`)}
                   </button>
-                ))}
+                )
+              )}
               <button
                 className="mrpr-button"
                 type="button"
                 aria-pressed={active}
-                onClick={() => setActive(!active)}
+                onClick={() => update({ active: !active })}
               >
                 {t('prPage.active')}
               </button>
+              <RepositoryFilter groups={repositoryGroups} selection={pageState} onChange={update} />
             </div>
             {unknown.length > 0 && <p className="mrpr-status">{t('prPage.unknownStatus')}</p>}
             {filtersHideUnloaded && <p className="mrpr-status">{t('prPage.unloaded')}</p>}
@@ -309,11 +337,9 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
                 <button
                   className="mrpr-button"
                   type="button"
-                  onClick={() => {
-                    setSearch('');
-                    setState('all');
-                    setActive(false);
-                  }}
+                  onClick={() =>
+                    update({ search: '', state: 'all', active: false, owners: [], repos: [] })
+                  }
                 >
                   {t('prPage.clear')}
                 </button>
