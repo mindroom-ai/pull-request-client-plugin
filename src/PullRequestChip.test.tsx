@@ -107,6 +107,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -685,6 +686,25 @@ describe('PullRequestChip hover card', () => {
     await view.findByRole('tooltip');
     await answered(client, '/reviews');
     expect(fetchMock.mock.calls.filter(([url]) => url.includes('/reviews')).length).toBe(1);
+  });
+
+  it('refreshes the aged summary and checks only after dwelling on a chip', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    saveToken();
+    pointer(true);
+    serve(full(), [run('success')]);
+    const { view, client } = await show();
+    const chip = await view.findByRole('img', { name: /: Open/ });
+    await answered(client, '/check-runs');
+    fetchMock.mockClear();
+    serve(full({ title: 'Review the new chip' }), [run('failure')]);
+    vi.setSystemTime(Date.now() + 16_000);
+
+    hover(chip);
+    expect(fetchMock).not.toHaveBeenCalled();
+    const tooltip = await view.findByRole('tooltip');
+    await vi.waitFor(() => expect(tooltip.textContent).toContain('Review the new chip'));
+    expect(requested('/check-runs')).toBe(true);
   });
 
   it('asks for no reviews without a token, and leaves their row out', async () => {

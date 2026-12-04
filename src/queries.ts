@@ -46,6 +46,9 @@ const retry = (count: number, error: Error) =>
 
 // Two minutes keeps a panel's worth of requests inside the anonymous rate limit.
 export const STALE_TIME = 120_000;
+export const INTERACTION_OPEN_STALE_MS = 5_000;
+export const INTERACTION_HOVER_STALE_MS = 15_000;
+export const INTERACTION_MENU_STALE_MS = 30_000;
 
 // GitHub's owners and repositories ignore case, so the keys do as well: a link written
 // `Acme/Repo` and one written `acme/repo` share what was read, and the refetch after a write
@@ -154,6 +157,37 @@ export const isRefused = (query: { data: unknown; error: unknown }) =>
 
 /** For a refetch option: false after a refusal, so none asks again by itself (a new token does). */
 export const unlessRefused = (query: QueryState) => !isRefused(query.state);
+
+export const isSummaryOrChecksPart = (part: readonly unknown[]) =>
+  part.length === 0 || part[0] === 'checks';
+export const isHoverCardPart = (part: readonly unknown[]) =>
+  isSummaryOrChecksPart(part) || part[0] === 'reviews';
+
+/** Revalidate active, previously settled reads without invalidating the cache or restarting a fetch. */
+export function refreshPullRequestIfStale(
+  queryClient: QueryClient,
+  ref: PullRequestRef,
+  access: Pick<GitHubAccess, 'via' | 'pending' | 'key'>,
+  maxAgeMs: number,
+  options?: { match?: (part: readonly unknown[]) => boolean; openOnly?: boolean }
+): void {
+  if (access.pending || access.via === undefined) return;
+  const queryKey = keyOf(ref, access.key);
+  if (options?.openOnly) {
+    const summary = queryClient.getQueryData<PullRequest>(queryKey);
+    if (summary !== undefined && !refusedData.has(summary) && summary.state !== 'open') return;
+  }
+  const predicate = (query: Query) => {
+    if (!unlessRefused(query) || query.state.fetchStatus === 'fetching') return false;
+    if (options?.match && !options.match(query.queryKey.slice(queryKey.length))) return false;
+    const lastUpdated = Math.max(query.state.dataUpdatedAt, query.state.errorUpdatedAt);
+    return lastUpdated > 0 && Date.now() - lastUpdated >= maxAgeMs;
+  };
+  void queryClient.refetchQueries(
+    { queryKey, type: 'active', predicate },
+    { cancelRefetch: false }
+  );
+}
 
 /** A query's answer: also the last one beside a read again that failed, none after a refusal. */
 export const answerOf = <T>(query: { data: T | undefined; error: unknown }) =>

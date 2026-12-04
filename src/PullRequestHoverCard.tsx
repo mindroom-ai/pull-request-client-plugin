@@ -1,6 +1,7 @@
 // The card a pull request chip shows while a mouse rests on it: the pull request at a glance. It
 // only reads: it holds no control and takes no pointer, since a card's chip sits in a button.
 import { useEffect, useLayoutEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { config, Portal, useTooltipContainer } from 'folds';
 import { usePluginTranslation } from '@mindroom/client-sdk/core';
 import { TriangleAlert } from 'lucide-react';
@@ -24,7 +25,12 @@ import {
   RelativeTime,
   resolvePullRequestState,
 } from './presentation';
-import { useReviews } from './queries';
+import {
+  INTERACTION_HOVER_STALE_MS,
+  isHoverCardPart,
+  refreshPullRequestIfStale,
+  useReviews,
+} from './queries';
 import { rootFontSize } from './rootFontSize';
 import { pluginRootStyle } from './theme';
 import { useGitHubAccess } from './token';
@@ -160,6 +166,14 @@ export function PullRequestHoverCard({
   const t = usePluginTranslation('pull-requests');
   const [card, setCard] = useState<HTMLDivElement | null>(null);
   usePlacement(anchor, card);
+  const queryClient = useQueryClient();
+  const access = useGitHubAccess();
+  useEffect(() => {
+    refreshPullRequestIfStale(queryClient, pullRequest, access, INTERACTION_HOVER_STALE_MS, {
+      openOnly: true,
+      match: isHoverCardPart,
+    });
+  }, [access, pullRequest, queryClient]);
   const count = usePullRequestLinkedThreads(pullRequest, roomId).length;
   const state = pr && resolvePullRequestState(pr);
   return (

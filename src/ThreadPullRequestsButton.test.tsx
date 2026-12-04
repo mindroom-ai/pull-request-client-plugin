@@ -608,6 +608,24 @@ describe('ThreadPullRequestsButton', () => {
       expect(tone(view)).toBe('mrpr-tone-merged');
     });
 
+    it('refreshes only open PRs at the menu threshold, but refreshes a settled PR on selection', async () => {
+      withToken();
+      vi.useFakeTimers({ toFake: ['Date'] });
+      serve({ 1: pull('open'), 2: pull('merged') });
+      const { view } = await show([{ number: 1 }, { number: 2 }]);
+      await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+      fetchMock.mockClear();
+      serve({ 1: pull('open', { title: 'New title' }), 2: pull('merged') });
+      later(31_000);
+      await openMenu(view);
+      await view.findByText('New title');
+      expect(pullRequestRequests().map(([url]) => url.split('/').at(-1))).toEqual(['1']);
+
+      await act(async () => view.getByRole('menuitem', { name: /#2/ }).click());
+      expect(pullRequestRequests().map(([url]) => url.split('/').at(-1))).toEqual(['1', '2']);
+      expect(page.panel?.open).toHaveBeenCalledWith(expect.objectContaining({ number: 2 }));
+    });
+
     it('with a token, its menu asks nothing again for a fresh answer', async () => {
       withToken();
       serve({ 1: pull('merged') });

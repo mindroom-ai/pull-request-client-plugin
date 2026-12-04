@@ -4,13 +4,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import FocusTrap from 'focus-trap-react';
 import type { RectCords } from 'folds';
+import { useQueryClient } from '@tanstack/react-query';
 import { usePluginTranslation } from '@mindroom/client-sdk/core';
 import { Menu, PopOut } from '@mindroom/client-sdk/ui';
 import type { PullRequest, PullRequestRef } from '../github';
 import { pullRequestChecksStatePresentation } from '../presentation';
-import { useChecks } from '../queries';
+import {
+  INTERACTION_HOVER_STALE_MS,
+  INTERACTION_OPEN_STALE_MS,
+  isSummaryOrChecksPart,
+  refreshPullRequestIfStale,
+  useChecks,
+} from '../queries';
 import { pluginRootStyle } from '../theme';
-import { usePanelTokenFormFor } from '../token';
+import { useGitHubAccess, usePanelTokenFormFor } from '../token';
 import { ChecksPopover } from './ChecksPopover';
 import { checksState, summarizeChecks } from './detail.logic';
 
@@ -47,8 +54,21 @@ export function ChecksStatusLine({
   const state = checks ? checksState(checks) : 'none';
   const hasChecks = state !== 'none';
   const anchor = popover?.anchor;
-  const hoverOpen = hasChecks && popover?.mode === 'hover';
-  const pinnedOpen = hasChecks && popover?.mode === 'pinned';
+  const mode = popover?.mode;
+  const hoverOpen = hasChecks && mode === 'hover';
+  const pinnedOpen = hasChecks && mode === 'pinned';
+  const queryClient = useQueryClient();
+  const access = useGitHubAccess();
+  useEffect(() => {
+    if (mode === undefined) return;
+    refreshPullRequestIfStale(
+      queryClient,
+      pullRequestRef,
+      access,
+      mode === 'hover' ? INTERACTION_HOVER_STALE_MS : INTERACTION_OPEN_STALE_MS,
+      { openOnly: mode === 'hover', match: isSummaryOrChecksPart }
+    );
+  }, [access, mode, pullRequestRef, queryClient]);
   useEffect(() => {
     if (!hasChecks) {
       mouseOnButton.current = false;
@@ -158,6 +178,7 @@ export function ChecksStatusLine({
         ref={buttonRef}
         type="button"
         className="mrpr-checks-button"
+        data-refreshing={query.isFetching && query.data !== undefined ? 'true' : undefined}
         aria-haspopup="dialog"
         aria-expanded={anchor !== undefined}
         aria-label={t('checksPopover.open', { summary })}

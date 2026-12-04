@@ -100,6 +100,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   roomServer.current = undefined;
 });
@@ -353,12 +354,19 @@ describe('PullRequestCard', () => {
     });
   });
 
-  it('opens the side panel with the reference and closes', async () => {
+  it('opens the side panel, refreshes the aged PR, and closes the card', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     fetchMock.mockImplementation(async () => respond(pull()));
+    roomServer.current = githubServer(fetchMock).server;
     room.panel = { open: vi.fn() };
     const close = vi.fn();
     const view = await show(close);
-    await click(await view.findByText('Open in side panel'));
+    await view.findByText('Add pull request cards');
+    const reads = () => fetchMock.mock.calls.filter(([url]) => url.endsWith('/pulls/200'));
+    expect(reads()).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 6_000);
+    await click(view.getByText('Open in side panel'));
+    expect(reads()).toHaveLength(2);
     expect(room.panel.open).toHaveBeenCalledWith({
       owner: 'mindroom-ai',
       repo: 'mindroom-chat',
