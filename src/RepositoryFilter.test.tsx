@@ -114,6 +114,46 @@ describe('Repository filter', () => {
     expect(view.queryByRole('button', { name: 'Clear' })).toBeNull();
   });
 
+  it('closes and refocuses the trigger when the overlay intercepts a press over it', async () => {
+    const view = await setup();
+    const trigger = view.getByRole('button', { name: 'Filter repositories' });
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 100, 30));
+    await click(trigger);
+    const field = view.getByRole('searchbox', { name: 'Filter repositories...' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(field));
+    await search(field, 'widgets');
+
+    const outside = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 30,
+      clientY: 40,
+    });
+    await act(async () => document.body.dispatchEvent(outside));
+    expect(outside.defaultPrevented).toBe(true);
+    expect(view.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    await click(trigger);
+    expect(
+      (view.getByRole('searchbox', { name: 'Filter repositories...' }) as HTMLInputElement).value
+    ).toBe('');
+  });
+
+  it('closes and clears search when the trigger itself is clicked again', async () => {
+    const view = await setup();
+    const trigger = view.getByRole('button', { name: 'Filter repositories' });
+    await click(trigger);
+    await search(view.getByRole('searchbox', { name: 'Filter repositories...' }), 'widgets');
+    await click(trigger);
+    expect(view.queryByRole('dialog')).toBeNull();
+
+    await click(trigger);
+    expect(
+      (view.getByRole('searchbox', { name: 'Filter repositories...' }) as HTMLInputElement).value
+    ).toBe('');
+  });
+
   it('opens on mobile without focusing search and returns focus to the trigger on Escape', async () => {
     const view = await setup(linked, undefined, 'Mobile');
     const trigger = view.getByRole('button', { name: 'Filter repositories' });

@@ -53,18 +53,25 @@ function readState(raw: string | null): PullRequestsPageState {
 const fallback = new WeakMap<MatrixClient, string>();
 export const pullRequestsPageScroll = new WeakMap<MatrixClient, number>();
 const listeners = new Set<() => void>();
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  window.addEventListener('storage', listener);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener('storage', listener);
-  };
-}
 
 export function usePullRequestsPageState() {
   const client = useMatrixClient();
   const storage = usePluginStorage('pull-requests');
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const onStorage = () => {
+        fallback.delete(client);
+        listener();
+      };
+      listeners.add(listener);
+      window.addEventListener('storage', onStorage);
+      return () => {
+        listeners.delete(listener);
+        window.removeEventListener('storage', onStorage);
+      };
+    },
+    [client]
+  );
   const snapshot = useSyncExternalStore(
     subscribe,
     () => fallback.get(client) ?? storage.getItem(KEY)

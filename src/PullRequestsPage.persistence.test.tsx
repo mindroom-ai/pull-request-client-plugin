@@ -64,6 +64,7 @@ describe('Pull Requests page persistence and navigation', () => {
     await click(view.getByRole('button', { name: 'Filter repositories' }));
     expect(view.queryByRole('checkbox', { name: /^acme$/i })).toBeNull();
     await click(view.getByRole('checkbox', { name: /widgets/ }));
+    await press(view.getByRole('searchbox', { name: 'Filter repositories...' }), 'Escape');
     const list = view.getByRole('region', { name: 'Pull Requests' });
     await act(async () => {
       list.scrollTop = 120;
@@ -290,6 +291,39 @@ describe('Pull Requests page persistence and navigation', () => {
       await fresh.view.findByRole('heading', { name: 'Tune the motor controller' })
     ).toBeTruthy();
     expect(fresh.view.queryByDisplayValue('#43')).toBeNull();
+  });
+
+  it('replaces a failed local write with newer state from another tab', async () => {
+    const { view, client } = await setup(fixture(), root, 'Mobile');
+    const key = storageKey(client);
+    const write = Storage.prototype.setItem;
+    const failed = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      name,
+      value
+    ) {
+      if (name === key) throw new DOMException('Full', 'QuotaExceededError');
+      write.call(this, name, value);
+    });
+    await fill(view.getByRole('searchbox'), '#42');
+    expect(view.getByDisplayValue('#42')).toBeTruthy();
+    expect(localStorage.getItem(key)).toBeNull();
+    failed.mockRestore();
+
+    const newValue = JSON.stringify({ search: '#43', state: 'merged' });
+    await act(async () => {
+      localStorage.setItem(key, newValue);
+      window.dispatchEvent(
+        new StorageEvent('storage', { key, newValue, storageArea: localStorage })
+      );
+    });
+    expect(view.getByDisplayValue('#43')).toBeTruthy();
+    await click(view.getByRole('button', { name: 'Active' }));
+    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({
+      search: '#43',
+      state: 'merged',
+      active: true,
+    });
   });
 
   it('does not save a detail URL carried over from another account', async () => {

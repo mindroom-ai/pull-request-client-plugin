@@ -113,6 +113,19 @@ export function RepositoryFilter({
     setQuery('');
     return true;
   };
+  const closeOutside = (event: Event) => {
+    // The pop-out covers the trigger, so check where the press landed.
+    const box = trigger.current?.getBoundingClientRect();
+    refocus.current =
+      event instanceof globalThis.MouseEvent &&
+      !!box &&
+      event.clientX >= box.left &&
+      event.clientX <= box.right &&
+      event.clientY >= box.top &&
+      event.clientY <= box.bottom;
+    if (refocus.current) event.preventDefault();
+    return close();
+  };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const { key, target, currentTarget } = event;
     if (key === 'Escape' && query) {
@@ -149,7 +162,7 @@ export function RepositoryFilter({
         fallbackFocus: () => (mobile ? menuRef.current! : search.current!),
         preventScroll: true,
         returnFocusOnDeactivate: false,
-        clickOutsideDeactivates: close,
+        clickOutsideDeactivates: closeOutside,
         // FocusTrap reads its options once; read the input, not the initial query closure.
         escapeDeactivates: () => {
           if (search.current?.value) return false;
@@ -244,7 +257,10 @@ export function RepositoryFilter({
         aria-haspopup="dialog"
         aria-expanded={Boolean(anchor)}
         data-active={hasSelection || undefined}
-        onClick={(event) => setAnchor(event.currentTarget.getBoundingClientRect())}
+        onClick={(event) => {
+          if (anchor) close();
+          else setAnchor(event.currentTarget.getBoundingClientRect());
+        }}
       >
         <span className="mrpr-truncate">{label}</span>
         <ChevronDown className="mrpr-icon mrpr-shrink-0" aria-hidden />
