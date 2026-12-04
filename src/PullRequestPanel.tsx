@@ -568,29 +568,6 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
     );
   });
   const [tab, setTab] = useState<Tab>('summary');
-  const queryClient = useQueryClient();
-  const frame = usePanelFrame();
-  const panelVisible = inPage || frame?.layout !== 'folded';
-  // Room opens send a new request; the page also rebuilds its request when filters change.
-  const openTrigger = inPage ? refreshTrigger : request;
-  const lastCheckedRef = useRef<{ scope: string; tab: Tab; openTrigger: unknown } | undefined>(
-    undefined
-  );
-  useEffect(() => {
-    if (!panelVisible) {
-      lastCheckedRef.current = undefined;
-      return;
-    }
-    if (!ref || access.pending || access.via === undefined) return;
-    const scope = `${pullRequestKey}\0${access.key}`;
-    const last = lastCheckedRef.current;
-    if (last?.scope !== scope || last.openTrigger !== openTrigger) {
-      refreshPullRequestIfStale(queryClient, ref, access, INTERACTION_OPEN_STALE_MS);
-    } else if (last.tab !== tab) {
-      refreshPullRequestIfStale(queryClient, ref, access, INTERACTION_HOVER_STALE_MS);
-    }
-    lastCheckedRef.current = { scope, tab, openTrigger };
-  }, [access, openTrigger, panelVisible, pullRequestKey, queryClient, ref, tab]);
   // The Timeline tab's order, kept here so switching tabs preserves it.
   const [order, setOrder] = useState<Order>('newest');
   // The commit the Code tab shows, chosen there or from the Timeline. It belongs to the pull
@@ -617,6 +594,30 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
   const actions = usePullRequestActions(ref, pr);
   // A branch is out of date only while the pull request can still merge.
   const behind = useBehindBy(ref, pr?.baseRef ?? '', pr?.headSha ?? '', pr?.state === 'open');
+  const queryClient = useQueryClient();
+  const frame = usePanelFrame();
+  const panelVisible = inPage || frame?.layout !== 'folded';
+  // Room opens send a new request; the page uses its click counter so filter changes don't count.
+  const openTrigger = inPage ? refreshTrigger : request;
+  const lastCheckedRef = useRef<{ scope: string; tab: Tab; openTrigger: unknown } | undefined>(
+    undefined
+  );
+  // Run after the panel's query hooks so their observers are subscribed on a warm remount.
+  useEffect(() => {
+    if (!panelVisible) {
+      lastCheckedRef.current = undefined;
+      return;
+    }
+    if (!ref || access.pending || access.via === undefined) return;
+    const scope = `${pullRequestKey}\0${access.key}`;
+    const last = lastCheckedRef.current;
+    if (last?.scope !== scope || last.openTrigger !== openTrigger) {
+      refreshPullRequestIfStale(queryClient, ref, access, INTERACTION_OPEN_STALE_MS);
+    } else if (last.tab !== tab) {
+      refreshPullRequestIfStale(queryClient, ref, access, INTERACTION_HOVER_STALE_MS);
+    }
+    lastCheckedRef.current = { scope, tab, openTrigger };
+  }, [access, openTrigger, panelVisible, pullRequestKey, queryClient, ref, tab]);
   const freshness =
     pr?.state === 'open' ? baseFreshness(behind.data, pr.mergeableState) : undefined;
   // Why the panel's token form shows: in the loaded view, for the token MindRoom cannot read, a

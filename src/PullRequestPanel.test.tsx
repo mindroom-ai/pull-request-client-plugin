@@ -532,6 +532,39 @@ describe('PullRequestPanel', () => {
       expect(reads()).toHaveLength(2);
     });
 
+    it('refreshes the comparison when a cached panel remounts with the same head SHA', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const pr = withHead({ mergeable: true });
+      serve(pr);
+      roomServer.current = githubServer(fetchMock).server;
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const page = (withPanel: boolean) => (
+        <QueryClientProvider client={client}>
+          {withPanel ? <PullRequestPanel roomId="!room:example.org" request={REQUEST} /> : null}
+        </QueryClientProvider>
+      );
+      const view = await renderPluginComponent(page(true), {
+        id: 'pull-requests',
+        plugin,
+        client: emptyMatrixClient,
+      });
+      await waitUntil(() => {
+        expect(comparisons()).toHaveLength(1);
+        const comparing = client.isFetching({ predicate: (q) => q.queryKey.includes('behind') });
+        expect(comparing).toBe(0);
+      });
+      expect(view.queryByRole('button', { name: 'Warnings for main' })).toBeNull();
+
+      view.rerender(page(false));
+      vi.setSystemTime(Date.now() + 6_000);
+      serve(pr, { behind: 2 });
+      view.rerender(page(true));
+
+      await click(await view.findByRole('button', { name: 'Warnings for main' }));
+      expect(view.getByText('feature is 2 commits behind main')).toBeTruthy();
+      expect(comparisons()).toHaveLength(2);
+    });
+
     it('keeps the cached header while a tab switch refreshes an aged summary', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       serve(withHead({ mergeable: true }));

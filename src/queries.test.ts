@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
 import { act } from './testing/act';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GitHubError, type PullRequest } from './github';
+import { GitHubError, GitHubWriteError, type PullRequest } from './github';
 import plugin from './index';
 import {
   isSummaryOrChecksPart,
@@ -110,6 +110,23 @@ describe('refreshPullRequestIfStale', () => {
     expect(checks).toHaveBeenCalledTimes(2);
     for (const skipped of [reviews, other, refused, inactive])
       expect(skipped).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['rateLimited', 429],
+    ['badToken', 401],
+  ] as const)('skips a settled head-branch query after a %s refusal', async (kind, status) => {
+    client = new QueryClient();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const headBranch = vi.fn(async () => {
+      throw new GitHubWriteError(kind, status);
+    });
+    shown(true, headBranch, 'head-branch', 'repo-id', 'feature');
+    await settled();
+
+    vi.setSystemTime(Date.now() + age);
+    refreshPullRequestIfStale(client, REF, access, age);
+    expect(headBranch).toHaveBeenCalledTimes(1);
   });
 
   it('skips cold reads and throttles a transient failure from the error timestamp', async () => {

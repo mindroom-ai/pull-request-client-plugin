@@ -178,7 +178,12 @@ export function refreshPullRequestIfStale(
     if (summary !== undefined && !refusedData.has(summary) && summary.state !== 'open') return;
   }
   const predicate = (query: Query) => {
-    if (!unlessRefused(query) || query.state.fetchStatus === 'fetching') return false;
+    if (
+      !unlessRefused(query) ||
+      isWriteRefusal(query.state.error) ||
+      query.state.fetchStatus === 'fetching'
+    )
+      return false;
     if (options?.match && !options.match(query.queryKey.slice(queryKey.length))) return false;
     const lastUpdated = Math.max(query.state.dataUpdatedAt, query.state.errorUpdatedAt);
     return lastUpdated > 0 && Date.now() - lastUpdated >= maxAgeMs;

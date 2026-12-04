@@ -63,9 +63,11 @@ const FOLLOWING: RefetchOptions = {
  * mounted as long as the thread shows, else for its menu's rows. With a token or MindRoom's
  * connection GitHub allows 5,000 requests an hour, and a token's own read of a pull request
  * unchanged since, answered with a 304, costs none (one through MindRoom is an ordinary request):
- * the menu then reads an answer older than two minutes again when it opens, and the
- * button also when the page shows again (the tab, or the app resumed) and every five minutes while
- * it shows, until the pull request is merged or closed. Anonymously, `ANSWERED_ONLY`, as a hover.
+ * on mount, the menu refreshes answers at least two minutes old. Open/draft PRs also refresh on
+ * menu open when their answers are at least 30 seconds old (`INTERACTION_MENU_STALE_MS`);
+ * merged/closed PRs keep the two-minute mount policy. The button refreshes when the page shows
+ * again and polls open/draft PRs every five minutes while visible. Anonymously, `ANSWERED_ONLY`,
+ * as a hover.
  */
 export function useBannerRefetch(following: boolean): RefetchOptions {
   if (useGitHubAccess().via === undefined) return ANSWERED_ONLY;
