@@ -476,7 +476,6 @@
   gap: 0.125rem;
   padding: 0.25rem;
 }
-.mrpr-repo-choice,
 .mrpr-commit-option {
   display: flex;
   min-inline-size: 0;
@@ -493,7 +492,6 @@
   text-align: start;
   cursor: pointer;
 }
-.mrpr-repo-choice:is(:hover, :focus-within),
 .mrpr-commit-option:hover,
 .mrpr-commit-option:focus-visible {
   background: var(--pr-hover);
@@ -3175,7 +3173,7 @@ button.mrpr-thread-menu-item[aria-current='true'] {
   box-sizing: border-box;
   display: grid;
   gap: 0.25rem;
-  min-inline-size: 14rem;
+  min-inline-size: min(14rem, calc(100vw - 2rem));
   max-inline-size: min(22rem, calc(100vw - 2rem));
   padding: 0.375rem;
 }
@@ -3186,6 +3184,19 @@ button.mrpr-thread-menu-item[aria-current='true'] {
   max-block-size: min(20rem, 55vh);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.mrpr-repo-choice {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.mrpr-repo-choice:is(:hover, :focus-within) {
+  background: var(--pr-hover);
 }
 .mrpr-repo-choice[data-owner] {
   font-weight: 600;

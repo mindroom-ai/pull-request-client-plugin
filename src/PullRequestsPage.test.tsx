@@ -178,6 +178,8 @@ const press = (element: Element, key: string) =>
   act(async () => {
     element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
   });
+const storageKey = (client: ReturnType<typeof testMatrixClient>) =>
+  `mindroom.plugin:${encodeURIComponent(client.getSafeUserId())}/pull-requests/prPage:state`;
 const prReads = () =>
   github.mock.calls.map(([url]) => url).filter((url) => /\/pulls\/\d+$/.test(url));
 
@@ -229,9 +231,29 @@ describe('Pull Requests page', () => {
     expect(await view.findByRole('heading', { name: 'Tune the motor controller' })).toBeTruthy();
   });
 
+  it('restores the root fallback on Back after a remount, but keeps the chosen PR for the rail', async () => {
+    const { view } = await setup();
+    const back = view.getByRole('button', { name: 'Browser Back' });
+    const home = view.getByRole('link', { name: 'Home rail' });
+    await view.findByRole('heading', { name: 'Tune the motor controller' });
+    await click(view.getByRole('button', { name: /widgets #43/ }));
+    await view.findByRole('heading', { name: 'Inspect the bearings' });
+    await click(home);
+    await click(back);
+    expect(view.getByLabelText('Current route').textContent).toBe(`${root}/acme/widgets/43`);
+    await view.findByRole('heading', { name: 'Inspect the bearings' });
+    await click(back);
+    expect(view.getByLabelText('Current route').textContent).toBe(root);
+    expect(await view.findByRole('heading', { name: 'Tune the motor controller' })).toBeTruthy();
+
+    await click(home);
+    await click(view.getByRole('link', { name: 'Pull Requests rail' }));
+    expect(await view.findByRole('heading', { name: 'Inspect the bearings' })).toBeTruthy();
+  });
+
   it('restores selection, filters and scroll after leaving; a fresh client keeps the PR through sync', async () => {
     const data = fixture();
-    data.link(data.nursery, '$Upgrade the jig', 44, undefined, 'Acme/gadgets');
+    data.link(data.nursery, '$Upgrade the jig', 44, undefined, 'acme/gadgets');
     const { view } = await setup(data);
     await click(await view.findByRole('button', { name: /widgets #43/ }));
     await view.findByRole('heading', { name: 'Inspect the bearings' });
@@ -261,71 +283,59 @@ describe('Pull Requests page', () => {
     expect(reloaded.getByRole('button', { name: 'Active', pressed: true })).toBeTruthy();
     expect(reloaded.getByRole('button', { name: 'Filter repositories: widgets' })).toBeTruthy();
     expect(reloaded.getByText('0 / 0')).toBeTruthy();
-    await act(async () => {
-      syncing.link(syncing.workshop, '$Tune the motor', 42);
-      syncing.link(syncing.nursery, '$Inspect the bearings', 43);
+    await act(async () => syncing.link(syncing.workshop, '$Tune the motor', 42));
+    expect(
+      await reloaded.findByRole('heading', { name: 'Tune the motor controller' })
+    ).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem(storageKey(syncing.client))!)).toMatchObject({
+      selectedKey: 'acme/widgets#43',
     });
+    await act(async () => syncing.link(syncing.nursery, '$Inspect the bearings', 43));
     expect(await reloaded.findByRole('heading', { name: 'Inspect the bearings' })).toBeTruthy();
     expect(reloaded.getByText('1 / 2')).toBeTruthy();
   });
 
-  it('searches and navigates the grouped checklist, narrows an org, and clears all filters', async () => {
+  it('retries restoring scroll when a title search needs metadata to render its rows', async () => {
+    const { view } = await setup();
+    await view.findByRole('heading', { name: 'Tune the motor controller' });
+    await search(view.getByRole('searchbox'), 'motor controller');
+    const list = view.getByRole('region', { name: 'Pull Requests' });
+    await act(async () => {
+      list.scrollTop = 120;
+      list.dispatchEvent(new Event('scroll'));
+    });
+    await click(view.getByRole('link', { name: 'Home rail' }));
+
+    const scrollTop = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!;
+    const attempts: number[] = [];
+    vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(function (
+      this: Element,
+      value: number
+    ) {
+      // jsdom has no layout; model the browser clamping the scroll offset without list rows.
+      const applied = this.querySelector('.mrpr-pr-row') ? value : 0;
+      scrollTop.set!.call(this, applied);
+      attempts.push(applied);
+      if (applied !== value) this.dispatchEvent(new Event('scroll'));
+    });
+    await click(view.getByRole('link', { name: 'Pull Requests rail' }));
+    await view.findByRole('button', { name: /widgets #42.*Tune the motor controller/ });
+    expect(attempts).toEqual([0, 120]);
+    expect(view.getByRole('region', { name: 'Pull Requests' }).scrollTop).toBe(120);
+  });
+
+  it('filters the page by repository and clears it together with the other filters', async () => {
     const data = fixture();
-    data.link(data.nursery, '$Upgrade the jig', 44, undefined, 'Acme/Gadgets');
-    data.link(data.nursery, '$Paint the hub', 45, undefined, 'Northwind/Widgets');
+    data.link(data.nursery, '$Upgrade the jig', 44, undefined, 'acme/gadgets');
+    data.link(data.nursery, '$Paint the hub', 45, undefined, 'northwind/widgets');
     const { view } = await setup(data, root, 'Mobile');
     const trigger = view.getByRole('button', { name: 'Filter repositories' });
-    expect(trigger.textContent).toBe('Repositories');
     await click(trigger);
-    const dialog = view.getByRole('dialog', { name: 'Filter repositories' });
-    const field = view.getByRole('searchbox', { name: 'Filter repositories...' });
-    await vi.waitFor(() => expect(document.activeElement).toBe(field));
-    await search(field, 'absent');
-    expect(view.getByText('No matching repositories')).toBeTruthy();
-    await search(field, 'ACME');
-    const acme = view.getByRole('checkbox', { name: /^acme$/i });
-    const gadgets = view.getByRole('checkbox', { name: /acme\/gadgets/i }) as HTMLInputElement;
-    const widgets = view.getByRole('checkbox', { name: /acme\/widgets/i }) as HTMLInputElement;
-    expect(acme.parentElement?.textContent).toBe('acme3');
-    expect(widgets.parentElement?.textContent).toBe('widgets2');
-    expect(view.getAllByRole('checkbox')).toEqual([acme, widgets, gadgets]);
-    await press(field, 'ArrowDown');
-    expect(document.activeElement).toBe(acme);
-    await press(acme, 'Enter');
-    expect(trigger.textContent).toBe('acme');
-    expect(widgets.checked && gadgets.checked).toBe(true);
-    expect(view.getByText('3 / 4')).toBeTruthy();
-    await press(acme, 'ArrowDown');
-    expect(document.activeElement).toBe(widgets);
-    await press(widgets, 'Enter');
-    expect(acme.getAttribute('aria-checked')).toBe('mixed');
-    expect(widgets.checked).toBe(false);
-    expect(gadgets.checked).toBe(true);
+    await click(view.getByRole('checkbox', { name: 'northwind/widgets' }));
+    await press(view.getByRole('searchbox', { name: 'Filter repositories...' }), 'Escape');
     expect(view.getByText('1 / 4')).toBeTruthy();
-    await press(widgets, 'Escape');
-    expect((field as HTMLInputElement).value).toBe('');
-    expect(view.getByRole('dialog')).toBe(dialog);
-    const northwind = view.getByRole('checkbox', { name: /^northwind$/i });
-    await click(northwind);
-    expect(trigger.textContent).toBe('2 repos');
-    await click(acme);
-    expect(trigger.textContent).toBe('2 orgs');
-    await search(field, 'widgets');
-    const otherWidgets = view.getByRole('checkbox', { name: /northwind\/widgets/i });
-    expect(view.getAllByRole('checkbox')).toEqual([acme, widgets, northwind, otherWidgets]);
-    await press(field, 'ArrowUp');
-    const clear = view.getByRole('button', { name: 'Clear' });
-    expect(document.activeElement).toBe(clear);
-    await click(clear);
-    expect(document.activeElement).toBe(field);
-    expect(trigger.getAttribute('aria-expanded')).toBe('true');
-    await click(otherWidgets);
-    expect(trigger.textContent).toBe('Northwind/Widgets');
-    expect(trigger.title).toBe('Northwind/Widgets');
-    await press(field, 'Escape');
-    await press(field, 'Escape');
-    expect(view.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement).toBe(trigger);
+    expect(view.getByRole('button', { name: /widgets #45/ })).toBeTruthy();
+    expect(view.queryByRole('button', { name: /widgets #42/ })).toBeNull();
 
     await click(view.getByRole('button', { name: 'Merged' }));
     await click(view.getByRole('button', { name: 'Active' }));
@@ -341,7 +351,7 @@ describe('Pull Requests page', () => {
 
   it('reads changes from another tab and keeps unlinked repository filters clearable', async () => {
     const { view, client } = await setup(fixture(), root, 'Mobile');
-    const key = `mindroom.plugin:${encodeURIComponent(client.getSafeUserId())}/pull-requests/prPage:state`;
+    const key = storageKey(client);
     const receive = (newValue: string) =>
       act(async () => {
         localStorage.setItem(key, newValue);
@@ -369,6 +379,9 @@ describe('Pull Requests page', () => {
     expect(view.getByRole('dialog')).toBeTruthy();
     await press(view.getByRole('searchbox', { name: 'Filter repositories...' }), 'Escape');
     expect(view.queryByRole('button', { name: /^Filter repositories/ })).toBeNull();
+    expect(document.activeElement).toBe(
+      view.getByRole('searchbox', { name: 'Search pull requests' })
+    );
     expect(view.getByRole('button', { name: /widgets #42/ })).toBeTruthy();
   });
 

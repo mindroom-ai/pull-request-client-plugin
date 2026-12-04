@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import FocusTrap from 'focus-trap-react';
 import type { RectCords } from 'folds';
 import { ChevronDown } from 'lucide-react';
@@ -17,10 +17,12 @@ export function RepositoryFilter({
   groups,
   selection,
   onChange,
+  fallbackFocusRef,
 }: {
   groups: ReturnType<typeof buildRepositoryGroups>;
   selection: Pick<PullRequestsPageState, 'owners' | 'repos'>;
   onChange: (filter: Pick<PullRequestsPageState, 'owners' | 'repos'>) => void;
+  fallbackFocusRef: RefObject<HTMLInputElement | null>;
 }) {
   const t = usePluginTranslation('pull-requests');
   const [anchor, setAnchor] = useState<RectCords>();
@@ -31,8 +33,9 @@ export function RepositoryFilter({
   useEffect(() => {
     if (anchor || !refocus.current) return;
     refocus.current = false;
-    trigger.current?.focus({ preventScroll: true });
-  }, [anchor]);
+    const target = trigger.current?.isConnected ? trigger.current : fallbackFocusRef.current;
+    target?.focus({ preventScroll: true });
+  }, [anchor, fallbackFocusRef]);
 
   const { owners, repos } = selection;
   const choices = groups.flatMap((group) =>
@@ -71,7 +74,7 @@ export function RepositoryFilter({
   const dialogLabel = t('prPage.repositoryFilter');
   const searchLabel = t('prPage.repositorySearch');
   const needle = query.trim().toLowerCase();
-  const grouped = groups.length > 1;
+  const grouped = groups.length > 1 || groups.some((group) => group.repos.length === 0);
   const rows = !anchor
     ? []
     : groups.flatMap((group) => {

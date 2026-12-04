@@ -182,8 +182,13 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
   }, []);
   const [pageState, update] = usePullRequestsPageState();
   const { search, state, active, owners, repos } = pageState;
-  const [rootKey, setRootKey] = useState<string | undefined>(() => pageState.selectedKey);
+  const [rootKey, setRootKey] = useState<string | undefined>(() =>
+    params.number === undefined ? pageState.selectedKey : undefined
+  );
   const master = useRef<HTMLElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const pendingScroll = useRef<number | undefined>(undefined);
+  const restoringScroll = useRef<number | 'writing' | undefined>(undefined);
   const repositoryGroups = useMemo(
     () => buildRepositoryGroups(groups, owners, repos),
     [groups, owners, repos]
@@ -224,14 +229,14 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
       : (rows.find(({ group }) => group.key === rootKey) ?? filtered[0]);
   const prRef = selected?.group.pullRequest ?? route;
   const openKey = routeKey ?? selected?.group.key;
-  // Explicit URLs must not replace the selection we restore on browser Back to the root.
-  if (!mobile && params.number === undefined && openKey !== undefined && rootKey !== openKey) {
+  // Latch the initial root selection, but let a saved PR restore even if it arrives later in sync.
+  if (!mobile && params.number === undefined && rootKey === undefined && openKey !== undefined) {
     setRootKey(openKey);
   }
-  // Save local navigation, not a selection change received from a different tab.
+  // Only explicit navigation changes the saved selection, never a root fallback.
   useEffect(() => {
-    if (openKey !== undefined) update({ selectedKey: openKey });
-  }, [openKey, update]);
+    if (routeKey !== undefined) update({ selectedKey: routeKey });
+  }, [routeKey, update]);
   // Live order can change without changing what the person is looking at or its auth scope.
   const roomId =
     open.key === openKey && selected?.group.threads.some((entry) => entry.roomId === open.roomId)
@@ -240,11 +245,25 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
   if (open.key !== openKey || open.roomId !== roomId) setOpen({ key: openKey, roomId });
   const showList = !mobile || !route;
   useLayoutEffect(() => {
-    if (showList && master.current)
-      master.current.scrollTop = pullRequestsPageScroll.get(client) ?? 0;
+    pendingScroll.current = showList ? pullRequestsPageScroll.get(client) : undefined;
+    restoringScroll.current = undefined;
   }, [client, showList]);
-  const showOwner =
-    new Set(groups.map(({ pullRequest }) => pullRequest.owner.toLowerCase())).size > 1;
+  useLayoutEffect(() => {
+    const list = master.current;
+    const target = pendingScroll.current;
+    if (!showList || !list || target === undefined) return;
+    restoringScroll.current = 'writing';
+    list.scrollTop = target;
+    // Scroll events may arrive after this effect. Ignore the offset we actually wrote, even if
+    // the browser clamped it while metadata-dependent rows were still loading.
+    restoringScroll.current = list.scrollTop;
+    if (target === 0 || list.scrollTop >= target - 1) pendingScroll.current = undefined;
+  }, [client, showList, filtered.length]);
+  const cancelScrollRestore = () => {
+    pendingScroll.current = undefined;
+    restoringScroll.current = undefined;
+  };
+  const showOwner = new Set(groups.map(({ pullRequest }) => pullRequest.owner)).size > 1;
   const hasClosed = rows.some(({ pr }) => pr && resolvePullRequestState(pr).key === 'closed');
   const backToList = () =>
     (location.state as { fromList?: boolean } | null)?.fromList === true
@@ -261,7 +280,15 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
           ref={master}
           className="mrpr-pr-master"
           aria-label={t('railLabel')}
-          onScroll={(event) => pullRequestsPageScroll.set(client, event.currentTarget.scrollTop)}
+          onWheel={cancelScrollRestore}
+          onTouchStart={cancelScrollRestore}
+          onPointerDown={cancelScrollRestore}
+          onScroll={(event) => {
+            const top = event.currentTarget.scrollTop;
+            if (restoringScroll.current === 'writing' || restoringScroll.current === top) return;
+            cancelScrollRestore();
+            pullRequestsPageScroll.set(client, top);
+          }}
         >
           {rows.map(({ group, latest }) => (
             <RoomGitHub
@@ -279,6 +306,7 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
               </span>
             </div>
             <input
+              ref={searchInput}
               className="mrpr-input"
               type="search"
               aria-label={t('prPage.search')}
@@ -308,7 +336,12 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
               >
                 {t('prPage.active')}
               </button>
-              <RepositoryFilter groups={repositoryGroups} selection={pageState} onChange={update} />
+              <RepositoryFilter
+                groups={repositoryGroups}
+                selection={pageState}
+                onChange={update}
+                fallbackFocusRef={searchInput}
+              />
             </div>
             {unknown.length > 0 && <p className="mrpr-status">{t('prPage.unknownStatus')}</p>}
             {filtersHideUnloaded && <p className="mrpr-status">{t('prPage.unloaded')}</p>}
