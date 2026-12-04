@@ -132,7 +132,7 @@ Every fine-grained token automatically includes **Metadata: Read**. Grant these 
   2. **MindRoom server connection:** In rooms with a MindRoom server (`useMindroomServerStatus`), checks `GET /api/github/status` and proxies reads/writes through `POST /api/github/request` without exposing credentials to the page. A token saved in MindRoom (`PUT /api/github/token`) takes precedence over the GitHub App (`DELETE /api/github/token` falls back to the App if connected).
   3. **Anonymous:** Falls back to public reads with no GraphQL or write actions, pausing requests until reset if rate-limited.
 - **GitHub App permissions:** Configure MindRoom's GitHub App with **Pull requests: Read &amp; write**, **Contents: Read &amp; write**, **Checks: Read**, **Commit statuses: Read**, and **Metadata: Read**, installed on target repositories (see MindRoom's [`docs/tools/project-management.md`](https://github.com/mindroom-ai/mindroom/blob/main/docs/tools/project-management.md)).
-- **Cache isolation &amp; refresh:** Query caches are keyed per auth identity and credential generation so switching accounts or credentials never leaks stale data. Authenticated thread menus refresh stale (> 2 min) open/draft PRs on open, window focus, and every 5 minutes while visible.
+- **Cache isolation &amp; refresh:** Query caches are keyed per auth identity and credential generation so switching accounts or credentials never leaks stale data. Authenticated users get background refreshes when cached data is at least 5s old on open/click, 15s on tab switch/hover, or 30s on thread-menu open (open/draft PRs only). The thread menu retains its 2-minute mount policy; the banner refreshes stale data on window focus and polls open/draft PRs every 5 minutes while visible.
 
 </details>
 

@@ -179,7 +179,10 @@ beforeEach(() => {
   github.mockClear();
   vi.stubGlobal('fetch', github);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe('Pull Requests page', () => {
   it('opens the working PR first on desktop and reads other PRs only on selection without auth', async () => {
@@ -215,11 +218,16 @@ describe('Pull Requests page', () => {
     expect(await view.findByRole('heading', { name: 'Tune the motor controller' })).toBeTruthy();
   });
 
-  it('does not push a duplicate history entry when clicking the PR already in the URL', async () => {
+  it('refreshes the PR already in the URL without pushing a duplicate history entry', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    servers.set(otherRoom, githubServer(github).server);
     const { view } = await setup(fixture(), `${root}/Acme/Widgets/43`);
+    await view.findByRole('heading', { name: 'Inspect the bearings' });
     const path = view.getByLabelText('Current route');
     const historyKey = path.getAttribute('data-history-key');
+    vi.setSystemTime(Date.now() + 6_000);
     await click(await view.findByRole('button', { name: /widgets #43/ }));
+    expect(prReads().filter((url) => url.endsWith('/43'))).toHaveLength(2);
     expect(path.getAttribute('data-history-key')).toBe(historyKey);
     expect(path.textContent).toBe(`${root}/Acme/Widgets/43`);
   });

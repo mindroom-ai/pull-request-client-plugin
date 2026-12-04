@@ -4,13 +4,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import FocusTrap from 'focus-trap-react';
 import type { RectCords } from 'folds';
+import { useQueryClient } from '@tanstack/react-query';
 import { usePluginTranslation } from '@mindroom/client-sdk/core';
 import { Menu, PopOut } from '@mindroom/client-sdk/ui';
-import type { PullRequest, PullRequestRef } from '../github';
+import { pullRequestUrl, type PullRequest, type PullRequestRef } from '../github';
 import { pullRequestChecksStatePresentation } from '../presentation';
-import { useChecks } from '../queries';
+import {
+  answerOf,
+  INTERACTION_HOVER_STALE_MS,
+  INTERACTION_OPEN_STALE_MS,
+  isSummaryOrChecksPart,
+  refreshPullRequestIfStale,
+  useChecks,
+} from '../queries';
 import { pluginRootStyle } from '../theme';
-import { usePanelTokenFormFor } from '../token';
+import { useGitHubAccess, usePanelTokenFormFor } from '../token';
 import { ChecksPopover } from './ChecksPopover';
 import { checksState, summarizeChecks } from './detail.logic';
 
@@ -30,7 +38,12 @@ export function ChecksStatusLine({
   const query = useChecks(pullRequestRef, pullRequest.headSha, true);
   // The panel's token form is the one to use when a token would let the checks load.
   usePanelTokenFormFor(query.isError ? query.error : undefined);
-  const [popover, setPopover] = useState<{ anchor: RectCords; mode: 'hover' | 'pinned' }>();
+  const requestUrl = pullRequestUrl(pullRequestRef);
+  const [popover, setPopover] = useState<{
+    anchor: RectCords;
+    mode: 'hover' | 'pinned';
+    requestUrl: string;
+  }>();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const refocusRef = useRef(false);
@@ -43,19 +56,39 @@ export function ChecksStatusLine({
     setPopover(undefined);
     return true;
   }, [clearHoverTimer]);
-  const checks = query.isError ? undefined : query.data?.items;
+  const answer = answerOf(query);
+  const checks = answer?.items;
   const state = checks ? checksState(checks) : 'none';
   const hasChecks = state !== 'none';
-  const anchor = popover?.anchor;
-  const hoverOpen = hasChecks && popover?.mode === 'hover';
-  const pinnedOpen = hasChecks && popover?.mode === 'pinned';
+  const sameRequest = popover?.requestUrl === requestUrl;
+  // A new head has its own query. Keep the dialog, but never show the previous head's checks.
+  const loadingHead = sameRequest && query.data === undefined && !query.isError && query.isFetching;
+  const showButton = hasChecks || loadingHead;
+  const showPopover = sameRequest && showButton;
+  const anchor = showPopover ? popover?.anchor : undefined;
+  const mode = showPopover ? popover?.mode : undefined;
+  const hoverOpen = mode === 'hover';
+  const pinnedOpen = mode === 'pinned';
+  const queryClient = useQueryClient();
+  const access = useGitHubAccess();
   useEffect(() => {
-    if (!hasChecks) {
+    if (mode === undefined) return;
+    refreshPullRequestIfStale(
+      queryClient,
+      pullRequestRef,
+      access,
+      mode === 'hover' ? INTERACTION_HOVER_STALE_MS : INTERACTION_OPEN_STALE_MS,
+      { openOnly: mode === 'hover', match: isSummaryOrChecksPart }
+    );
+  }, [access, mode, pullRequestRef, queryClient]);
+  const shouldClose = !showButton || (popover !== undefined && !sameRequest);
+  useEffect(() => {
+    if (shouldClose) {
       mouseOnButton.current = false;
       close();
     }
     return clearHoverTimer;
-  }, [hasChecks, close, clearHoverTimer]);
+  }, [shouldClose, requestUrl, close, clearHoverTimer]);
   useEffect(() => {
     if (anchor !== undefined || !refocusRef.current) return;
     refocusRef.current = false;
@@ -109,32 +142,33 @@ export function ChecksStatusLine({
       document.removeEventListener('focusin', onFocusIn, true);
     };
   }, [hoverOpen, close]);
-  if (query.isError) {
-    const unavailable = t('checksLine.unavailable');
-    return (
-      <span className="mrpr-checks-line">
-        <span className="mrpr-status" title={unavailable}>
-          {unavailable}
-        </span>
-        <button type="button" className="mrpr-button" onClick={() => void query.refetch()}>
-          {t('checksLine.retry')}
-        </button>
+  const unavailable = t('checksLine.unavailable');
+  const retryRow = query.isError && (
+    <span className="mrpr-checks-line">
+      <span className="mrpr-status" title={unavailable}>
+        {unavailable}
       </span>
+      <button type="button" className="mrpr-button" onClick={() => void query.refetch()}>
+        {t('checksLine.retry')}
+      </button>
+    </span>
+  );
+  if (!showButton) {
+    return (
+      retryRow || (
+        <span className="mrpr-status">
+          {t(query.data === undefined ? 'checksLine.loading' : 'checksLine.none')}
+        </span>
+      )
     );
   }
-  if (query.data === undefined) {
-    return <span className="mrpr-status">{t('checksLine.loading')}</span>;
-  }
-  if (!checks || state === 'none')
-    return <span className="mrpr-status">{t('checksLine.none')}</span>;
-  const { key, ...values } = summarizeChecks(checks);
-  const summary = t(`checks.${key}`, values);
-  const presentation = pullRequestChecksStatePresentation(state);
-  const passed = checks.filter((check) => check.status === 'success').length;
+  const { key, ...values } = checks ? summarizeChecks(checks) : { key: undefined };
+  const summary = key ? t(`checks.${key}`, values) : t('checksLine.loading');
+  const presentation = hasChecks ? pullRequestChecksStatePresentation(state) : undefined;
   const onHoverLeave = (event: { pointerType: string }) => {
     if (event.pointerType !== 'mouse') return;
     clearHoverTimer();
-    if (popover?.mode !== 'hover') return;
+    if (!hoverOpen) return;
     hoverTimer.current = setTimeout(() => {
       if (popoverRef.current?.contains(document.activeElement)) return;
       setPopover((cur) => (cur?.mode === 'hover' ? undefined : cur));
@@ -158,6 +192,7 @@ export function ChecksStatusLine({
         ref={buttonRef}
         type="button"
         className="mrpr-checks-button"
+        data-refreshing={query.isFetching && query.data !== undefined ? 'true' : undefined}
         aria-haspopup="dialog"
         aria-expanded={anchor !== undefined}
         aria-label={t('checksPopover.open', { summary })}
@@ -167,10 +202,13 @@ export function ChecksStatusLine({
           clearHoverTimer();
           if (mouseOnButton.current) return;
           mouseOnButton.current = true;
-          if (popover || event.buttons !== 0) return;
+          if (showPopover || event.buttons !== 0) return;
           const el = event.currentTarget;
           hoverTimer.current = setTimeout(
-            () => setPopover((cur) => cur ?? { anchor: el.getBoundingClientRect(), mode: 'hover' }),
+            () =>
+              setPopover(
+                (cur) => cur ?? { anchor: el.getBoundingClientRect(), mode: 'hover', requestUrl }
+              ),
             CHECKS_HOVER_OPEN_MS
           );
         }}
@@ -182,21 +220,30 @@ export function ChecksStatusLine({
         onClick={(event) => {
           clearHoverTimer();
           setPopover(
-            popover?.mode === 'pinned'
+            pinnedOpen
               ? undefined
-              : { anchor: event.currentTarget.getBoundingClientRect(), mode: 'pinned' }
+              : { anchor: event.currentTarget.getBoundingClientRect(), mode: 'pinned', requestUrl }
           );
         }}
       >
-        <presentation.Icon aria-hidden className={`mrpr-icon ${presentation.toneClassName}`} />
-        {/* One line: the summary where the tab bar has room for it, else passed over all, its
-            icon the worst state (styles.css). The name and tooltip say it whole. */}
-        <span aria-hidden className="mrpr-checks-full">
-          {summary}
-        </span>
-        <span aria-hidden className="mrpr-checks-short">
-          {t('checksLine.short', { passed, total: checks.length })}
-        </span>
+        {checks && presentation ? (
+          <>
+            <presentation.Icon aria-hidden className={`mrpr-icon ${presentation.toneClassName}`} />
+            {/* One line: the summary where the tab bar has room for it, else passed over all, its
+                icon the worst state (styles.css). The name and tooltip say it whole. */}
+            <span aria-hidden className="mrpr-checks-full">
+              {summary}
+            </span>
+            <span aria-hidden className="mrpr-checks-short">
+              {t('checksLine.short', {
+                passed: checks.filter((check) => check.status === 'success').length,
+                total: checks.length,
+              })}
+            </span>
+          </>
+        ) : (
+          <span aria-hidden>{summary}</span>
+        )}
       </button>
       <PopOut
         style={hoverOpen ? { pointerEvents: 'none' } : undefined}
@@ -231,10 +278,15 @@ export function ChecksStatusLine({
               onPointerLeave={onHoverLeave}
             >
               <div className="mrpr-root mrpr-popover" style={pluginRootStyle()}>
-                <ChecksPopover
-                  checks={checks}
-                  truncatedUrl={query.data.truncated ? `${pullRequest.url}/checks` : undefined}
-                />
+                {answer ? (
+                  <ChecksPopover
+                    checks={answer.items}
+                    truncatedUrl={answer.truncated ? `${pullRequest.url}/checks` : undefined}
+                  />
+                ) : (
+                  <p className="mrpr-status">{t('checksLine.loading')}</p>
+                )}
+                {retryRow}
               </div>
             </Menu>
           </FocusTrap>

@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { usePluginTranslation, useRoomSidePanel } from '@mindroom/client-sdk/core';
 import { Folder, GitBranch, GitPullRequestArrow } from 'lucide-react';
 import { pullRequestUrl, samePullRequest, type PullRequest, type PullRequestRef } from './github';
@@ -14,7 +15,10 @@ import {
 import { usePullRequestStatus } from './pullRequestStatus';
 import {
   answerOf,
+  INTERACTION_MENU_STALE_MS,
+  isSummaryOrChecksPart,
   NO_FOCUS_REFETCH,
+  refreshPullRequestIfStale,
   unlessRefused,
   usePullRequests,
   type RefetchOptions,
@@ -59,9 +63,11 @@ const FOLLOWING: RefetchOptions = {
  * mounted as long as the thread shows, else for its menu's rows. With a token or MindRoom's
  * connection GitHub allows 5,000 requests an hour, and a token's own read of a pull request
  * unchanged since, answered with a 304, costs none (one through MindRoom is an ordinary request):
- * the menu then reads an answer older than two minutes again when it opens, and the
- * button also when the page shows again (the tab, or the app resumed) and every five minutes while
- * it shows, until the pull request is merged or closed. Anonymously, `ANSWERED_ONLY`, as a hover.
+ * on mount, the menu refreshes answers at least two minutes old. Open/draft PRs also refresh on
+ * menu open when their answers are at least 30 seconds old (`INTERACTION_MENU_STALE_MS`);
+ * merged/closed PRs keep the two-minute mount policy. The button refreshes when the page shows
+ * again and polls open/draft PRs every five minutes while visible. Anonymously, `ANSWERED_ONLY`,
+ * as a hover.
  */
 export function useBannerRefetch(following: boolean): RefetchOptions {
   if (useGitHubAccess().via === undefined) return ANSWERED_ONLY;
@@ -128,7 +134,7 @@ function PullRequestMenuItem({
       aria-current={current && samePullRequest(current, pullRequest) ? 'true' : undefined}
       onClick={() => {
         onClose();
-        panel.open(pullRequest);
+        panel.open({ ...pullRequest });
       }}
     >
       {children}
@@ -153,6 +159,19 @@ export function ThreadPullRequestMenuRows({
   const t = usePluginTranslation('pull-requests');
   const refetch = useBannerRefetch(false);
   const answers = usePullRequests(pullRequests, refetch).map(answerOf);
+  const queryClient = useQueryClient();
+  const access = useGitHubAccess();
+  const { key, pending, via } = access;
+  const urls = pullRequests.map(pullRequestUrl).join('\n');
+  const refresh = useEffectEvent(() => {
+    for (const ref of pullRequests) {
+      refreshPullRequestIfStale(queryClient, ref, access, INTERACTION_MENU_STALE_MS, {
+        openOnly: true,
+        match: isSummaryOrChecksPart,
+      });
+    }
+  });
+  useEffect(() => refresh(), [key, pending, queryClient, urls, via]);
   const [search, setSearch] = useState('');
   const [showMerged, setShowMerged] = useState(false);
   const scaled = pullRequests.length > 6;

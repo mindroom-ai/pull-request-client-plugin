@@ -103,7 +103,7 @@ function CardChips({
               ? (event: MouseEvent) => {
                   event.stopPropagation();
                   navigateRoomThread(room.roomId, threadId);
-                  panel.open(pullRequest);
+                  panel.open({ ...pullRequest });
                 }
               : undefined
           }
