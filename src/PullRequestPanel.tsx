@@ -571,9 +571,11 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
   const queryClient = useQueryClient();
   const frame = usePanelFrame();
   const panelVisible = inPage || frame?.layout !== 'folded';
-  const lastCheckedRef = useRef<
-    { scope: string; tab: Tab; refreshTrigger: number | undefined } | undefined
-  >(undefined);
+  // Room opens send a new request; the page also rebuilds its request when filters change.
+  const openTrigger = inPage ? refreshTrigger : request;
+  const lastCheckedRef = useRef<{ scope: string; tab: Tab; openTrigger: unknown } | undefined>(
+    undefined
+  );
   useEffect(() => {
     if (!panelVisible) {
       lastCheckedRef.current = undefined;
@@ -582,13 +584,13 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
     if (!ref || access.pending || access.via === undefined) return;
     const scope = `${pullRequestKey}\0${access.key}`;
     const last = lastCheckedRef.current;
-    if (last?.scope !== scope || last.refreshTrigger !== refreshTrigger) {
+    if (last?.scope !== scope || last.openTrigger !== openTrigger) {
       refreshPullRequestIfStale(queryClient, ref, access, INTERACTION_OPEN_STALE_MS);
     } else if (last.tab !== tab) {
       refreshPullRequestIfStale(queryClient, ref, access, INTERACTION_HOVER_STALE_MS);
     }
-    lastCheckedRef.current = { scope, tab, refreshTrigger };
-  }, [access, panelVisible, pullRequestKey, queryClient, ref, refreshTrigger, tab]);
+    lastCheckedRef.current = { scope, tab, openTrigger };
+  }, [access, openTrigger, panelVisible, pullRequestKey, queryClient, ref, tab]);
   // The Timeline tab's order, kept here so switching tabs preserves it.
   const [order, setOrder] = useState<Order>('newest');
   // The commit the Code tab shows, chosen there or from the Timeline. It belongs to the pull

@@ -153,8 +153,7 @@ function Card({ href, roomId, close, hover }: MessageLinkHoverCardProps & { hove
             label={t('openInSidePanel')}
             icon={Icons.Code}
             onSelect={() => {
-              panel.open(ref);
-              refreshPullRequestIfStale(queryClient, ref, access, INTERACTION_OPEN_STALE_MS);
+              panel.open({ ...ref });
               close?.();
             }}
           />

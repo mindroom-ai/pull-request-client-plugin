@@ -4,7 +4,6 @@
 // worktree's branch instead. The app draws this inside the card's button, so nothing here is a
 // control or takes the focus.
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import type { Room } from 'matrix-js-sdk';
 import {
   usePluginTranslation,
@@ -16,13 +15,7 @@ import { useScreenSize } from '@mindroom/client-sdk/ui';
 import { BranchChip } from './BranchChip';
 import { pullRequestUrl, type PullRequestRef } from './github';
 import { PullRequestChip, useSettledVisibility } from './PullRequestChip';
-import {
-  answerOf,
-  cardRefetch,
-  INTERACTION_OPEN_STALE_MS,
-  refreshPullRequestIfStale,
-  usePullRequests,
-} from './queries';
+import { answerOf, cardRefetch, usePullRequests } from './queries';
 import { pluginRootStyle } from './theme';
 import { orderPullRequests } from './ThreadPullRequestMenuRows';
 import { useThreadPullRequests } from './threadPullRequests';
@@ -69,9 +62,7 @@ function CardChips({
   const { navigateRoomThread } = useRoomNavigate();
   const [element, setElement] = useState<HTMLElement | null>(null);
   const visibilitySettled = useSettledVisibility(element);
-  const queryClient = useQueryClient();
-  const access = useGitHubAccess();
-  const { via, pending } = access;
+  const { via, pending } = useGitHubAccess();
   const queries = usePullRequests(
     pullRequests,
     cardRefetch(visibilitySettled && via !== undefined)
@@ -112,13 +103,7 @@ function CardChips({
               ? (event: MouseEvent) => {
                   event.stopPropagation();
                   navigateRoomThread(room.roomId, threadId);
-                  panel.open(pullRequest);
-                  refreshPullRequestIfStale(
-                    queryClient,
-                    pullRequest,
-                    access,
-                    INTERACTION_OPEN_STALE_MS
-                  );
+                  panel.open({ ...pullRequest });
                 }
               : undefined
           }

@@ -414,7 +414,7 @@ describe('ThreadPullRequestsButton', () => {
     await vi.waitFor(() => expect(pullRequestRequests()).toHaveLength(2));
   });
 
-  it('opens a row in the side panel with the ref the strip chip gave, closes and refocuses the button', async () => {
+  it('opens a row in the side panel, closes and refocuses the button', async () => {
     const { view } = await show([{ number: 1 }, { number: 2 }]);
     await openMenu(view);
     await act(async () => rows(view)[1]!.click());
@@ -608,11 +608,12 @@ describe('ThreadPullRequestsButton', () => {
       expect(tone(view)).toBe('mrpr-tone-merged');
     });
 
-    it('refreshes only open PRs at the menu threshold, but refreshes a settled PR on selection', async () => {
+    it('refreshes only open PRs at the menu threshold and leaves selection refresh to the panel', async () => {
       withToken();
       vi.useFakeTimers({ toFake: ['Date'] });
       serve({ 1: pull('open'), 2: pull('merged') });
       const { view } = await show([{ number: 1 }, { number: 2 }]);
+      const open = page.panel!.open;
       await vi.waitFor(() => expect(client.isFetching()).toBe(0));
       fetchMock.mockClear();
       serve({ 1: pull('open', { title: 'New title' }), 2: pull('merged') });
@@ -622,8 +623,15 @@ describe('ThreadPullRequestsButton', () => {
       expect(pullRequestRequests().map(([url]) => url.split('/').at(-1))).toEqual(['1']);
 
       await act(async () => view.getByRole('menuitem', { name: /#2/ }).click());
-      expect(pullRequestRequests().map(([url]) => url.split('/').at(-1))).toEqual(['1', '2']);
-      expect(page.panel?.open).toHaveBeenCalledWith(expect.objectContaining({ number: 2 }));
+      expect(view.queryByRole('menu')).toBeNull();
+      expect(pullRequestRequests().map(([url]) => url.split('/').at(-1))).toEqual(['1']);
+
+      await openMenu(view);
+      await act(async () => view.getByRole('menuitem', { name: /#2/ }).click());
+      const request = { owner: 'mindroom-ai', repo: 'mindroom-chat', number: 2 };
+      expect(open.mock.calls).toEqual([[request], [request]]);
+      expect(open.mock.calls[1]![0]).not.toBe(open.mock.calls[0]![0]);
+      expect(pullRequestRequests().map(([url]) => url.split('/').at(-1))).toEqual(['1']);
     });
 
     it('with a token, its menu asks nothing again for a fresh answer', async () => {

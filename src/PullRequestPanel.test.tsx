@@ -506,6 +506,32 @@ describe('PullRequestPanel', () => {
       });
     const comparisons = () => fetchMock.mock.calls.filter(([url]) => url.includes('/compare/'));
 
+    it('refreshes an aged PR once when the room panel explicitly reopens the same PR', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      serve(withHead({ mergeable: true }));
+      roomServer.current = githubServer(fetchMock).server;
+      const view = await show();
+      await view.findByRole('heading', { name: 'Add pull request cards' });
+      const reads = () => fetchMock.mock.calls.filter(([url]) => url.endsWith('/pulls/200'));
+      const renderRequest = (request: PullRequestRef) =>
+        act(async () => {
+          view.rerender(
+            <QueryClientProvider client={client}>
+              <PullRequestPanel roomId="!room:example.org" request={request} />
+            </QueryClientProvider>
+          );
+        });
+
+      vi.setSystemTime(Date.now() + 6_000);
+      serve(withHead({ title: 'Refresh the cards', mergeable: true }));
+      await renderRequest(REQUEST);
+      expect(reads()).toHaveLength(1);
+
+      await renderRequest({ ...REQUEST });
+      await view.findByRole('heading', { name: 'Refresh the cards' });
+      expect(reads()).toHaveLength(2);
+    });
+
     it('keeps the cached header while a tab switch refreshes an aged summary', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       serve(withHead({ mergeable: true }));

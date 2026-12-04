@@ -16,7 +16,6 @@ import { usePullRequestStatus } from './pullRequestStatus';
 import {
   answerOf,
   INTERACTION_MENU_STALE_MS,
-  INTERACTION_OPEN_STALE_MS,
   isSummaryOrChecksPart,
   NO_FOCUS_REFETCH,
   refreshPullRequestIfStale,
@@ -26,7 +25,7 @@ import {
 } from './queries';
 import { pluginRootStyle } from './theme';
 import type { ThreadWorktree } from './threadPullRequests';
-import { useGitHubAccess, type GitHubAccess } from './token';
+import { useGitHubAccess } from './token';
 
 /** The most code points a worktree's path shows, shortened in its middle so its leaf stays. */
 const PATH_MAX = 40;
@@ -101,19 +100,16 @@ export function orderPullRequests<T>(
 function PullRequestMenuItem({
   pullRequest,
   panel,
-  access,
   current,
   onClose,
   children,
 }: {
   pullRequest: PullRequestRef;
   panel: ReturnType<typeof useRoomSidePanel>;
-  access: GitHubAccess;
   current: PullRequestRef | undefined;
   onClose: () => void;
   children: ReactNode;
 }) {
-  const queryClient = useQueryClient();
   if (!panel) {
     return (
       <a
@@ -136,8 +132,7 @@ function PullRequestMenuItem({
       aria-current={current && samePullRequest(current, pullRequest) ? 'true' : undefined}
       onClick={() => {
         onClose();
-        panel.open(pullRequest);
-        refreshPullRequestIfStale(queryClient, pullRequest, access, INTERACTION_OPEN_STALE_MS);
+        panel.open({ ...pullRequest });
       }}
     >
       {children}
@@ -205,7 +200,6 @@ export function ThreadPullRequestMenuRows({
         key={pullRequestUrl(ref)}
         pullRequest={ref}
         panel={panel}
-        access={access}
         current={current}
         onClose={onClose}
       >

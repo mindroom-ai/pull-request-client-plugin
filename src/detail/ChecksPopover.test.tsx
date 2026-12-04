@@ -99,6 +99,7 @@ describe('ChecksStatusLine', () => {
   const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
   const ref = { owner: 'a', repo: 'b', number: 1 };
   const pullRequest = { headSha: 'abc123', url: 'https://github.com/a/b/pull/1' } as PullRequest;
+  const tokenKey = 'mindroom.plugin:%40plugin-tester%3Aexample.org/pull-requests/githubToken';
   const respond = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const mockRuns = (conclusions: string[], labels?: string[], extra?: Record<string, unknown>) =>
@@ -117,15 +118,21 @@ describe('ChecksStatusLine', () => {
           : { statuses: [] }
       )
     );
-  const show = () => {
+  const show = async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, retryDelay: 0 } },
     });
-    return render(
+    const line = (pr = pullRequest, prRef = ref) => (
       <QueryClientProvider client={client}>
-        <ChecksStatusLine pullRequest={pullRequest} pullRequestRef={ref} />
+        <ChecksStatusLine pullRequest={pr} pullRequestRef={prRef} />
       </QueryClientProvider>
     );
+    const view = await render(line());
+    return {
+      ...view,
+      showPullRequest: (pr: PullRequest, prRef = ref) =>
+        act(async () => view.rerender(line(pr, prRef))),
+    };
   };
   const pointer = (
     target: EventTarget,
@@ -266,6 +273,88 @@ describe('ChecksStatusLine', () => {
     mockRuns(['success']);
     await click(view.getByRole('button', { name: 'Retry' }));
     expect(await view.findByText('All checks have passed')).toBeTruthy();
+  });
+
+  it.each(['with checks', 'without checks'])(
+    'keeps a pinned popover open while a new head loads, then settles %s',
+    async (result) => {
+      mockRuns(['success'], ['old head job']);
+      const view = await show();
+      const button = await view.findByRole('button', { name: /All checks have passed/ });
+      await pin(button);
+      const dialog = view.getByRole('dialog', { name: 'Checks' });
+
+      mockRuns(result === 'with checks' ? ['success'] : [], ['new head job']);
+      const serve = fetchMock.getMockImplementation()!;
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => (release = resolve));
+      fetchMock.mockImplementation(async (url) => {
+        if (url.includes('/commits/def456/')) await pending;
+        return serve(url);
+      });
+      await view.showPullRequest({ ...pullRequest, headSha: 'def456' });
+      expect(view.getByRole('dialog', { name: 'Checks' })).toBe(dialog);
+      expect(dialog.textContent).toContain('Loading checks');
+      expect(view.queryByText('old head job')).toBeNull();
+      expect(button.getAttribute('aria-expanded')).toBe('true');
+
+      await act(async () => release());
+      if (result === 'with checks') {
+        expect(dialog.contains(await view.findByText('new head job'))).toBe(true);
+        expect(dialog.textContent).not.toContain('Loading checks');
+      } else {
+        await view.findByText('No checks');
+        expect(view.queryByRole('dialog')).toBeNull();
+      }
+    }
+  );
+
+  it('does not carry a pinned popover over to another pull request', async () => {
+    mockRuns(['success']);
+    const view = await show();
+    await pin(await view.findByRole('button', { name: /All checks have passed/ }));
+    expect(view.getByRole('dialog', { name: 'Checks' })).toBeTruthy();
+    const next = { ...ref, number: 2 };
+    await view.showPullRequest({ ...pullRequest, url: 'https://github.com/a/b/pull/2' }, next);
+    expect(view.queryByRole('dialog')).toBeNull();
+    const button = await view.findByRole('button', { name: /All checks have passed/ });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('keeps cached same-head checks and offers Retry inside a pinned popover after a transient failure', async () => {
+    localStorage.setItem(tokenKey, 'ghp_test');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    mockRuns(['success'], ['cached job']);
+    const view = await show();
+    const button = await view.findByRole('button', { name: /All checks have passed/ });
+    fetchMock.mockImplementation(async () => respond({}, 500));
+    vi.setSystemTime(Date.now() + 6_000);
+    await pin(button);
+
+    const retry = await view.findByRole('button', { name: 'Retry' });
+    const dialog = view.getByRole('dialog', { name: 'Checks' });
+    expect(dialog.contains(retry)).toBe(true);
+    expect(dialog.textContent).toContain('Checks unavailable');
+    expect(dialog.textContent).toContain('cached job');
+    mockRuns(['success'], ['retried job']);
+    await click(retry);
+    expect(dialog.contains(await view.findByText('retried job'))).toBe(true);
+    expect(view.queryByText('Checks unavailable')).toBeNull();
+  });
+
+  it('shows Checks unavailable instead of cached checks after a refusal', async () => {
+    localStorage.setItem(tokenKey, 'ghp_test');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    mockRuns(['success'], ['cached job']);
+    const view = await show();
+    const button = await view.findByRole('button', { name: /All checks have passed/ });
+    fetchMock.mockImplementation(async () => respond({}, 401));
+    vi.setSystemTime(Date.now() + 6_000);
+    await pin(button);
+    await view.findByText('Checks unavailable');
+    expect(view.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(view.queryByText('cached job')).toBeNull();
+    expect(view.queryByRole('dialog')).toBeNull();
   });
 
   it('opens on mouse hover after CHECKS_HOVER_OPEN_MS, ignoring early leave, touch/pen, and pressed buttons', async () => {
