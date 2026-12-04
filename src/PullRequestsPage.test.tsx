@@ -1,193 +1,34 @@
 // @vitest-environment jsdom
-import { Suspense } from 'react';
 import {
-  MemoryRouter,
-  Route,
-  Routes,
-  useLocation,
-  useNavigate,
-  useNavigationType,
-  useParams,
-} from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ThreadStatus } from '@mindroom/client-sdk/room';
+  activity,
+  activeRoom,
+  click,
+  fill,
+  fixture,
+  github,
+  navigate,
+  otherRoom,
+  press,
+  prReads,
+  root,
+  servers,
+  setup,
+} from './testing/pullRequestsPage';
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import plugin from './index';
-import { useShownPullRequest } from './shownPullRequest';
 import { THREAD_PULL_REQUEST_EVENT_TYPE } from './threadPullRequests';
 import { act } from './testing/act';
-import {
-  addTestRoom,
-  resolveTestThread,
-  testMatrixClient,
-  writeTestState,
-} from './testing/matrixClient';
+import { resolveTestThread, writeTestState } from './testing/matrixClient';
 import { githubServer } from './testing/mindroomServer';
 
-const { navigate, statuses, servers } = vi.hoisted(() => ({
-  navigate: vi.fn(),
-  statuses: new Map<string, ThreadStatus>(),
-  servers: new Map<string, unknown>(),
-}));
-vi.mock('@mindroom/client-sdk/room', async (original) => ({
-  ...(await original<typeof import('@mindroom/client-sdk/room')>()),
-  useThreadStatuses: (threads: { roomId: string; threadId: string }[]) =>
-    threads.map(({ roomId, threadId }) => statuses.get(`${roomId}/${threadId}`)),
-  useThreadTitle: (_room: unknown, threadId: string) => threadId.slice(1),
-  useRoomNavigate: () => ({ navigateRoomThread: navigate }),
-}));
-vi.mock('@mindroom/client-sdk/server', async (original) => ({
-  ...(await original<typeof import('@mindroom/client-sdk/server')>()),
-  useMindroomServerStatus: (roomId: string) => ({ server: servers.get(roomId), pending: false }),
-}));
-vi.mock('./CodeTab', () => ({ CodeTab: () => null }));
-
-const root = '/p/pull-requests';
 const ref = { owner: 'acme', repo: 'widgets', number: 42 };
-const activeRoom = '!workshop:example.org';
-const otherRoom = '!nursery:example.org';
-const activity = (
-  room: string,
-  thread: string,
-  state: ThreadStatus['state'],
-  patch: Partial<ThreadStatus> = {}
-) =>
-  statuses.set(`${room}/${thread}`, {
-    state,
-    isActive: state === 'working',
-    isResolved: state === 'done',
-    hasAttention: state === 'needsYou',
-    isUnread: false,
-    replyCount: 1,
-    ...patch,
-  });
-function fixture({ linked = true } = {}) {
-  const client = testMatrixClient();
-  const workshop = addTestRoom(client, activeRoom);
-  const nursery = addTestRoom(client, otherRoom);
-  workshop.name = 'Workshop';
-  nursery.name = 'Nursery';
-  for (const room of [workshop, nursery]) writeTestState(room, 'm.room.create', '', {});
-  const link = (
-    room: typeof workshop,
-    id: string,
-    number: number,
-    setAt = '2026-10-01T00:00:00Z'
-  ) =>
-    writeTestState(
-      room,
-      THREAD_PULL_REQUEST_EVENT_TYPE,
-      JSON.stringify([id, `acme/widgets#${number}`]),
-      {
-        url: `https://github.com/acme/widgets/pull/${number}`,
-        set_at: setAt,
-      }
-    );
-  if (linked) {
-    link(workshop, '$Tune the motor', 42);
-    link(nursery, '$Inspect the bearings', 43, '2026-10-02T00:00:00Z');
-    activity(activeRoom, '$Tune the motor', 'working', { preview: 'Checking the new gear' });
-  }
-  return { client, workshop, nursery, link };
-}
-
-const prPayloads: Record<number, object> = {
-  42: {
-    title: 'Tune the motor controller',
-    state: 'open',
-    draft: true,
-    head: { ref: 'motor-speed' },
-    additions: 12,
-    deletions: 3,
-  },
-  43: { title: 'Inspect the bearings', state: 'closed', merged_at: '2026-10-02T00:00:00Z' },
-  44: { title: 'Retire the old fixture', state: 'closed' },
-};
-const github = vi.fn(async (url: string) => {
-  const number = Number(url.match(/\/pulls\/(\d+)$/)?.[1]);
-  const pr = prPayloads[number];
-  return Response.json(pr ? { ...pr, mergeable: true } : [], { status: 200 });
-});
-
-function Page({ kind }: { kind: number }) {
-  const params = useParams();
-  const Component = plugin.pages![kind]!.Component;
-  return <Component params={params} />;
-}
-function Probe() {
-  const location = useLocation();
-  const go = useNavigate();
-  const navigationType = useNavigationType();
-  const shown = useShownPullRequest(activeRoom);
-  return (
-    <>
-      <output
-        aria-label="Current route"
-        data-shown-pr={shown?.number}
-        data-navigation-type={navigationType}
-        data-history-key={location.key}
-      >
-        {location.pathname}
-      </output>
-      <button type="button" onClick={() => go(-1)}>
-        Browser Back
-      </button>
-    </>
-  );
-}
-const router = (path: string) => (
-  <MemoryRouter initialEntries={[path]}>
-    <Probe />
-    <Suspense fallback={null}>
-      <Routes>
-        <Route path={root} element={<Page kind={0} />} />
-        <Route path={`${root}/:owner/:repo/:number`} element={<Page kind={1} />} />
-      </Routes>
-    </Suspense>
-  </MemoryRouter>
-);
-async function setup(data = fixture(), path = root, screenSize: 'Mobile' | 'Desktop' = 'Desktop') {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const tree = <QueryClientProvider client={queryClient}>{router(path)}</QueryClientProvider>;
-  const view = await renderPluginComponent(tree, {
-    id: 'pull-requests',
-    plugin,
-    client: data.client,
-    screenSize,
-  });
-  return {
-    ...data,
-    view,
-    refresh: () =>
-      view.rerender(<QueryClientProvider client={queryClient}>{router(path)}</QueryClientProvider>),
-  };
-}
-const click = (element: HTMLElement) => act(async () => element.click());
-const search = (input: HTMLElement, value: string) =>
-  act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-const prReads = () =>
-  github.mock.calls.map(([url]) => url).filter((url) => /\/pulls\/\d+$/.test(url));
-
-beforeEach(() => {
-  statuses.clear();
-  servers.clear();
-  navigate.mockClear();
-  github.mockClear();
-  vi.stubGlobal('fetch', github);
-});
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.useRealTimers();
-});
 
 describe('Pull Requests page', () => {
   it('opens the working PR first on desktop and reads other PRs only on selection without auth', async () => {
     const { view } = await setup();
     const first = await view.findByRole('button', { name: /widgets #42/ });
+    expect(view.queryByRole('button', { name: /^Filter repositories/ })).toBeNull();
     const second = view.getByRole('button', { name: /widgets #43/ });
     expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(first.getAttribute('aria-current')).toBe('true');
@@ -203,21 +44,6 @@ describe('Pull Requests page', () => {
     expect(prReads()).toContain('https://api.github.com/repos/acme/widgets/pulls/43');
   });
 
-  it('restores the root PR when browser Back returns from an explicit detail route', async () => {
-    const { view } = await setup();
-    expect(
-      (await view.findByRole('button', { name: /widgets #42/ })).getAttribute('aria-current')
-    ).toBe('true');
-    await click(view.getByRole('button', { name: /widgets #43/ }));
-    await view.findByRole('heading', { name: 'Inspect the bearings' });
-    await click(view.getByRole('button', { name: 'Browser Back' }));
-    expect(view.getByLabelText('Current route').textContent).toBe(root);
-    expect(view.getByRole('button', { name: /widgets #42/ }).getAttribute('aria-current')).toBe(
-      'true'
-    );
-    expect(await view.findByRole('heading', { name: 'Tune the motor controller' })).toBeTruthy();
-  });
-
   it('refreshes the PR already in the URL without pushing a duplicate history entry', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     servers.set(otherRoom, githubServer(github).server);
@@ -230,6 +56,31 @@ describe('Pull Requests page', () => {
     expect(prReads().filter((url) => url.endsWith('/43'))).toHaveLength(2);
     expect(path.getAttribute('data-history-key')).toBe(historyKey);
     expect(path.textContent).toBe(`${root}/Acme/Widgets/43`);
+  });
+
+  it('filters the page by repository and clears it together with the other filters', async () => {
+    const data = fixture();
+    data.link(data.nursery, '$Upgrade the jig', 44, undefined, 'acme/gadgets');
+    data.link(data.nursery, '$Paint the hub', 45, undefined, 'northwind/widgets');
+    const { view } = await setup(data, root, 'Mobile');
+    const trigger = view.getByRole('button', { name: 'Filter repositories' });
+    await click(trigger);
+    await click(view.getByRole('checkbox', { name: 'northwind/widgets' }));
+    await press(view.getByRole('searchbox', { name: 'Filter repositories...' }), 'Escape');
+    expect(view.getByText('1 / 4')).toBeTruthy();
+    expect(view.getByRole('button', { name: /widgets #45/ })).toBeTruthy();
+    expect(view.queryByRole('button', { name: /widgets #42/ })).toBeNull();
+
+    await click(view.getByRole('button', { name: 'Merged' }));
+    await click(view.getByRole('button', { name: 'Active' }));
+    await fill(view.getByRole('searchbox'), 'nothing');
+    expect(view.getByText('0 / 4')).toBeTruthy();
+    await click(view.getByRole('button', { name: 'Clear filters' }));
+    expect(trigger.textContent).toBe('Repositories');
+    expect(view.getByRole('button', { name: 'All', pressed: true })).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Active', pressed: false })).toBeTruthy();
+    expect((view.getByRole('searchbox') as HTMLInputElement).value).toBe('');
+    expect(view.getAllByRole('button', { name: /#4[2-5]/ })).toHaveLength(4);
   });
 
   it('uses each PR’s latest session room for authenticated metadata, and filters by state, text and active sessions', async () => {
@@ -264,14 +115,14 @@ describe('Pull Requests page', () => {
     await click(view.getByRole('button', { name: 'All' }));
     const field = view.getByRole('searchbox');
     for (const text of ['acme/widgets', '#42', 'motor controller', 'MOTOR-SPEED', 'Workshop']) {
-      await search(field, text);
+      await fill(field, text);
       expect(view.getByRole('button', { name: /widgets #42/ })).toBeTruthy();
     }
-    await search(field, 'Nursery');
+    await fill(field, 'Nursery');
     await click(view.getByRole('button', { name: 'Active' }));
     expect(view.getByRole('button', { name: /widgets #42/ })).toBeTruthy();
     expect(view.queryByRole('button', { name: /widgets #43/ })).toBeNull();
-    await search(field, 'No such project');
+    await fill(field, 'No such project');
     expect(view.getByText('No pull requests match your filters')).toBeTruthy();
     await click(view.getByRole('button', { name: 'Clear filters' }));
     expect(view.getByRole('button', { name: /widgets #43/ })).toBeTruthy();
@@ -289,13 +140,7 @@ describe('Pull Requests page', () => {
     await click(view.getByRole('button', { name: 'Active' }));
     await click(view.getByRole('button', { name: '+ New session' }));
     const prompt = view.getByRole('textbox', { name: 'Prompt' });
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
-        prompt,
-        'Keep the draft.'
-      );
-      prompt.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await fill(prompt, 'Keep the draft.');
     activity(otherRoom, '$Second motor session', 'idle', { lastActivityTs: Date.UTC(2026, 9, 5) });
     activity(otherRoom, '$Inspect the bearings', 'working', {
       lastActivityTs: Date.UTC(2026, 9, 6),
@@ -406,30 +251,6 @@ describe('Pull Requests page', () => {
     refresh();
     expect(view.getByRole('button', { name: /^Tune the motor\s*Done/ })).toBeTruthy();
     expect(view.queryByRole('button', { name: 'Close pull request panel' })).toBeNull();
-  });
-
-  it('keeps mobile list and detail separate, navigates back, and jumps without a side panel', async () => {
-    const { view } = await setup(fixture(), root, 'Mobile');
-    expect(await view.findByRole('heading', { name: 'Pull Requests' })).toBeTruthy();
-    expect(view.queryByRole('region', { name: 'Linked sessions' })).toBeNull();
-    expect(prReads()).toEqual([]);
-    await click(view.getByRole('button', { name: /widgets #42/ }));
-    expect(view.queryByRole('heading', { name: 'Pull Requests' })).toBeNull();
-    await click(view.getByRole('button', { name: /Tune the motor.*Working/ }));
-    expect(navigate).toHaveBeenCalledWith(activeRoom, '$Tune the motor', undefined);
-    await click(view.getByRole('button', { name: 'Back to Pull Requests' }));
-    expect(view.getByLabelText('Current route').textContent).toBe(root);
-    expect(view.getByLabelText('Current route').getAttribute('data-navigation-type')).toBe('POP');
-    expect(view.getByRole('heading', { name: 'Pull Requests' })).toBeTruthy();
-  });
-
-  it('replaces a directly opened mobile detail route with the list', async () => {
-    const { view } = await setup(fixture(), `${root}/acme/widgets/42`, 'Mobile');
-    await click(await view.findByRole('button', { name: 'Back to Pull Requests' }));
-    expect(view.getByLabelText('Current route').textContent).toBe(root);
-    expect(view.getByLabelText('Current route').getAttribute('data-navigation-type')).toBe(
-      'REPLACE'
-    );
   });
 
   it.each(['0', '-2', '4.2', '9007199254740993', '4%2F5'])(

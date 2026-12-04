@@ -3193,10 +3193,63 @@ button.mrpr-thread-menu-item[aria-current='true'] {
 .mrpr-pr-filters .mrpr-button {
   border-radius: 2rem;
 }
-.mrpr-pr-filters [aria-pressed='true'],
+.mrpr-pr-filters :is([aria-pressed='true'], [data-active='true']),
 .mrpr-pr-row[aria-current='true'] {
   border-color: var(--pr-primary-container-line);
   background: var(--pr-surface-subtle);
+}
+.mrpr-repo-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.mrpr-repo-panel {
+  box-sizing: border-box;
+  display: grid;
+  gap: 0.25rem;
+  min-inline-size: min(14rem, calc(100vw - 2rem));
+  max-inline-size: min(22rem, calc(100vw - 2rem));
+  padding: 0.375rem;
+}
+.mrpr-repo-panel > button {
+  justify-self: start;
+}
+.mrpr-repo-list {
+  max-block-size: min(20rem, 55vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.mrpr-repo-choice {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.mrpr-repo-choice:is(:hover, :focus-within) {
+  background: var(--pr-hover);
+}
+.mrpr-repo-choice[data-owner] {
+  font-weight: 600;
+}
+.mrpr-repo-choice[data-indent] {
+  padding-inline-start: 1.375rem;
+}
+.mrpr-repo-choice input {
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+  margin: 0;
+  accent-color: var(--pr-primary);
+}
+.mrpr-repo-count {
+  margin-inline-start: auto;
+  color: var(--pr-muted);
 }
 .mrpr-pr-row,
 .mrpr-session-row {
