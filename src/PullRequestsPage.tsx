@@ -182,10 +182,9 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
   }, []);
   const [pageState, update] = usePullRequestsPageState();
   const { search, state, active, owners, repos } = pageState;
-  const [restoreKey, setRestoreKey] = useState<string | undefined>(() =>
+  const [rootKey, setRootKey] = useState<string | undefined>(() =>
     params.number === undefined ? pageState.selectedKey : undefined
   );
-  const [rootKey, setRootKey] = useState<string | undefined>();
   const master = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const pendingScroll = useRef<number | undefined>(undefined);
@@ -222,23 +221,16 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
   const filtered = [...matched, ...unknown];
   const route = routePullRequest(params);
   const routeKey = route && keyOf(route);
-  const atDesktopRoot = !mobile && params.number === undefined;
-  const rowFor = (key: string | undefined) =>
-    key === undefined ? undefined : rows.find(({ group }) => group.key === key);
-  const restored = atDesktopRoot ? rowFor(restoreKey) : undefined;
   // Filters control the list, not an already open detail (which may have an unsent draft).
   const selected = routeKey
-    ? rowFor(routeKey)
+    ? rows.find(({ group }) => group.key === routeKey)
     : mobile
       ? undefined
-      : (restored ?? rowFor(rootKey) ?? filtered[0]);
+      : (rows.find(({ group }) => group.key === rootKey) ?? filtered[0]);
   const prRef = selected?.group.pullRequest ?? route;
   const openKey = routeKey ?? selected?.group.key;
-  // Restore once after sync, unless navigation to an explicit PR supersedes it.
-  if (restoreKey !== undefined && (restored || params.number !== undefined)) {
-    setRestoreKey(undefined);
-  }
-  if (atDesktopRoot && openKey !== undefined && rootKey !== openKey) {
+  // Keep the saved key while the list is empty; once a fallback opens, latch it to protect drafts.
+  if (!mobile && params.number === undefined && openKey !== undefined && rootKey !== openKey) {
     setRootKey(openKey);
   }
   // Live order can change without changing what the person is looking at or its auth scope.
@@ -357,7 +349,6 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
               showOwner={showOwner}
               selected={row === selected}
               open={() => {
-                setRestoreKey(undefined);
                 update({ selectedKey: row.group.key });
                 if (routeKey === row.group.key) return;
                 void navigate(
