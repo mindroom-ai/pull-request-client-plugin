@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { CircleDashed } from 'lucide-react';
 import {
@@ -182,9 +182,10 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
   }, []);
   const [pageState, update] = usePullRequestsPageState();
   const { search, state, active, owners, repos } = pageState;
-  const [rootKey, setRootKey] = useState<string | undefined>(() =>
+  const [restoreKey, setRestoreKey] = useState<string | undefined>(() =>
     params.number === undefined ? pageState.selectedKey : undefined
   );
+  const [rootKey, setRootKey] = useState<string | undefined>();
   const master = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const pendingScroll = useRef<number | undefined>(undefined);
@@ -221,22 +222,25 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
   const filtered = [...matched, ...unknown];
   const route = routePullRequest(params);
   const routeKey = route && keyOf(route);
+  const atDesktopRoot = !mobile && params.number === undefined;
+  const rowFor = (key: string | undefined) =>
+    key === undefined ? undefined : rows.find(({ group }) => group.key === key);
+  const restored = atDesktopRoot ? rowFor(restoreKey) : undefined;
   // Filters control the list, not an already open detail (which may have an unsent draft).
   const selected = routeKey
-    ? rows.find(({ group }) => group.key === routeKey)
+    ? rowFor(routeKey)
     : mobile
       ? undefined
-      : (rows.find(({ group }) => group.key === rootKey) ?? filtered[0]);
+      : (restored ?? rowFor(rootKey) ?? filtered[0]);
   const prRef = selected?.group.pullRequest ?? route;
   const openKey = routeKey ?? selected?.group.key;
-  // Latch the initial root selection, but let a saved PR restore even if it arrives later in sync.
-  if (!mobile && params.number === undefined && rootKey === undefined && openKey !== undefined) {
+  // Restore once after sync, unless navigation to an explicit PR supersedes it.
+  if (restoreKey !== undefined && (restored || params.number !== undefined)) {
+    setRestoreKey(undefined);
+  }
+  if (atDesktopRoot && openKey !== undefined && rootKey !== openKey) {
     setRootKey(openKey);
   }
-  // Only explicit navigation changes the saved selection, never a root fallback.
-  useEffect(() => {
-    if (routeKey !== undefined) update({ selectedKey: routeKey });
-  }, [routeKey, update]);
   // Live order can change without changing what the person is looking at or its auth scope.
   const roomId =
     open.key === openKey && selected?.group.threads.some((entry) => entry.roomId === open.roomId)
@@ -353,6 +357,8 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
               showOwner={showOwner}
               selected={row === selected}
               open={() => {
+                setRestoreKey(undefined);
+                update({ selectedKey: row.group.key });
                 if (routeKey === row.group.key) return;
                 void navigate(
                   pathFor(row.group.pullRequest),

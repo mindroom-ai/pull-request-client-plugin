@@ -415,6 +415,21 @@ describe('Pull Requests page', () => {
     expect(path.textContent).toBe(`${root}/Acme/Widgets/43`);
   });
 
+  it('does not save a detail URL carried over from another account', async () => {
+    const account = fixture();
+    const key = storageKey(account.client);
+    const saved = JSON.stringify({ selectedKey: 'acme/widgets#43' });
+    localStorage.setItem(key, saved);
+
+    // The active account has switched, but the router has not left the previous account's PR.
+    const { view } = await setup(account, `${root}/northwind/harbor/42`);
+    await view.findByRole('heading', { name: 'Tune the motor controller' });
+    expect(localStorage.getItem(key)).toBe(saved);
+    await click(view.getByRole('link', { name: 'Home rail' }));
+    await click(view.getByRole('link', { name: 'Pull Requests rail' }));
+    expect(await view.findByRole('heading', { name: 'Inspect the bearings' })).toBeTruthy();
+  });
+
   it('uses each PR’s latest session room for authenticated metadata, and filters by state, text and active sessions', async () => {
     const data = fixture();
     data.link(data.nursery, '$Polish jig', 44);
@@ -519,6 +534,31 @@ describe('Pull Requests page', () => {
     expect(view.getByRole('button', { name: /widgets #43/ }).getAttribute('aria-current')).toBe(
       'true'
     );
+  });
+
+  it('keeps the replacement root PR open when a filter hides it after unlinking the saved PR', async () => {
+    const data = fixture();
+    data.link(data.nursery, '$Retire the fixture', 44);
+    localStorage.setItem(
+      storageKey(data.client),
+      JSON.stringify({ selectedKey: 'acme/widgets#42' })
+    );
+    const { view } = await setup(data);
+    await view.findByRole('heading', { name: 'Tune the motor controller' });
+
+    await act(async () =>
+      writeTestState(
+        data.workshop,
+        THREAD_PULL_REQUEST_EVENT_TYPE,
+        JSON.stringify(['$Tune the motor', 'acme/widgets#42']),
+        {}
+      )
+    );
+    const replacement = await view.findByRole('heading', { name: 'Inspect the bearings' });
+    await search(view.getByRole('searchbox'), '#44');
+    expect(view.getByRole('button', { name: /widgets #44/ })).toBeTruthy();
+    expect(view.queryByRole('button', { name: /widgets #43/ })).toBeNull();
+    expect(view.getByRole('heading', { name: 'Inspect the bearings' })).toBe(replacement);
   });
 
   it('keeps unloaded anonymous PRs selectable below known status matches without list requests', async () => {
