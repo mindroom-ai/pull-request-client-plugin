@@ -2,14 +2,21 @@
 // of its details while a mouse rests on it. A thread's card draws it as a span inside the card's
 // button.
 import { useEffect, useId, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { usePluginTranslation } from '@mindroom/client-sdk/core';
 import { GitPullRequestArrow } from 'lucide-react';
 import type { PullRequestRef } from './github';
 import { PullRequestHoverCard, useHoverCard } from './PullRequestHoverCard';
 import { pullRequestChecksStatePresentation } from './presentation';
 import { usePullRequestStatus } from './pullRequestStatus';
-import { chipRefetch } from './queries';
+import {
+  chipRefetch,
+  INTERACTION_HOVER_STALE_MS,
+  isHoverCardPart,
+  refreshPullRequestIfStale,
+} from './queries';
 import { pluginRootStyle } from './theme';
+import { useGitHubAccess } from './token';
 
 // Wait past the host's 280 ms page slide and 260 ms swipe settle.
 const VISIBILITY_SETTLE_MS = 300;
@@ -64,6 +71,16 @@ export function PullRequestChip({
     pullRequest,
     chipRefetch(settled, hoverCardOpen)
   );
+  const queryClient = useQueryClient();
+  const access = useGitHubAccess();
+  // Refresh after the chip's queries enable on hover and the hover card subscribes to reviews.
+  useEffect(() => {
+    if (!hoverCardOpen) return;
+    refreshPullRequestIfStale(queryClient, pullRequest, access, INTERACTION_HOVER_STALE_MS, {
+      openOnly: true,
+      match: isHoverCardPart,
+    });
+  }, [access, hoverCardOpen, pullRequest, queryClient]);
   const mark = checks && pullRequestChecksStatePresentation(checks);
   // Until GitHub sent the pull request, or when it refused, the plain icon in the draft's tone.
   const StateIcon = state?.Icon ?? GitPullRequestArrow;

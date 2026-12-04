@@ -8,7 +8,7 @@ import plugin from './index';
 import { emptyMatrixClient } from './testing/matrixClient';
 import { PullRequestChip } from './PullRequestChip';
 import { HOVER_CARD_DELAY_MS } from './PullRequestHoverCard';
-import { pullRequestKey, STALE_TIME } from './queries';
+import { INTERACTION_HOVER_STALE_MS, pullRequestKey, STALE_TIME } from './queries';
 import { act } from './testing/act';
 import {
   FakeIntersectionObserver,
@@ -107,6 +107,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -687,6 +688,25 @@ describe('PullRequestChip hover card', () => {
     expect(fetchMock.mock.calls.filter(([url]) => url.includes('/reviews')).length).toBe(1);
   });
 
+  it('refreshes the aged summary and checks only after dwelling on a chip', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    saveToken();
+    pointer(true);
+    serve(full(), [run('success')]);
+    const { view, client } = await show();
+    const chip = await view.findByRole('img', { name: /: Open/ });
+    await answered(client, '/check-runs');
+    fetchMock.mockClear();
+    serve(full({ title: 'Review the new chip' }), [run('failure')]);
+    vi.setSystemTime(Date.now() + 16_000);
+
+    hover(chip);
+    expect(fetchMock).not.toHaveBeenCalled();
+    const tooltip = await view.findByRole('tooltip');
+    await vi.waitFor(() => expect(tooltip.textContent).toContain('Review the new chip'));
+    expect(requested('/check-runs')).toBe(true);
+  });
+
   it('asks for no reviews without a token, and leaves their row out', async () => {
     serve(full(), [], [approval('bob')]);
     const { tooltip, client } = await openCard();
@@ -743,6 +763,28 @@ describe('PullRequestChip hover card', () => {
     await vi.waitFor(() => expect(requested('/pulls/412')).toBe(true));
     expect(text(tooltip.querySelector('.mrpr-hover-head'))).toBe('mindroom-ai/mindroom-chat #412');
     expect(text(tooltip.querySelector('.mrpr-status'))).toBe('Loading pull request');
+  });
+
+  it('refreshes the warm summary, checks, and reviews on hover before visibility settles', async () => {
+    saveToken();
+    serve(pull(), [run('success')]);
+    const { view: first, client } = await openCard();
+    await answered(client, '/pulls/412/reviews?');
+    expect(requested('/check-runs?')).toBe(true);
+    first.unmount();
+
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + INTERACTION_HOVER_STALE_MS + 1 });
+    fetchMock.mockClear();
+    serve(pull({ title: 'Updated title' }), [run('failure')]);
+    const { view } = await show({}, undefined, client);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // The intersection observer never reports a settle, so only hover can enable these reads.
+    await act(async () => hover(view.getByRole('img', { name: /Add pull request chips/ })));
+    await view.findByText('Updated title');
+    expect(requested('/check-runs?')).toBe(true);
+    expect(requested('/pulls/412/reviews?')).toBe(true);
   });
 
   it('shows the repository, the number and why when GitHub refused', async () => {

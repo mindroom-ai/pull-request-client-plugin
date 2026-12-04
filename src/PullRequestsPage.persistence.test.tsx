@@ -292,15 +292,6 @@ describe('Pull Requests page persistence and navigation', () => {
     expect(fresh.view.queryByDisplayValue('#43')).toBeNull();
   });
 
-  it('does not push a duplicate history entry when clicking the PR already in the URL', async () => {
-    const { view } = await setup(fixture(), `${root}/Acme/Widgets/43`);
-    const path = view.getByLabelText('Current route');
-    const historyKey = path.getAttribute('data-history-key');
-    await click(await view.findByRole('button', { name: /widgets #43/ }));
-    expect(path.getAttribute('data-history-key')).toBe(historyKey);
-    expect(path.textContent).toBe(`${root}/Acme/Widgets/43`);
-  });
-
   it('does not save a detail URL carried over from another account', async () => {
     const account = fixture();
     const key = storageKey(account.client);

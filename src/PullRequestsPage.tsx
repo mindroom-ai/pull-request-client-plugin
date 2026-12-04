@@ -195,6 +195,7 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
     [groups, owners, repos]
   );
   const [open, setOpen] = useState<{ key?: string; roomId: string }>({ roomId: '' });
+  const [refreshTrigger, setRefreshTrigger] = useState(0);
   const rows = useRows(groups, metadata);
   const filter = search.trim().toLowerCase();
   const hasFilters = Boolean(filter || state !== 'all' || active || owners.length || repos.length);
@@ -370,6 +371,9 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
               selected={row === selected}
               open={() => {
                 update({ selectedKey: row.group.key });
+                if (routeKey === row.group.key || row === selected) {
+                  setRefreshTrigger((count) => count + 1);
+                }
                 if (routeKey === row.group.key) return;
                 void navigate(
                   pathFor(row.group.pullRequest),
@@ -410,6 +414,7 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
             key={keyOf(prRef)}
             roomId={roomId}
             request={prRef}
+            refreshTrigger={refreshTrigger}
             standalone={{
               onBack: mobile ? backToList : undefined,
               linkedSessions: (

@@ -100,6 +100,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   roomServer.current = undefined;
 });
@@ -353,18 +354,29 @@ describe('PullRequestCard', () => {
     });
   });
 
-  it('opens the side panel with the reference and closes', async () => {
+  it('opens the side panel with a fresh request and closes the card without refetching', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     fetchMock.mockImplementation(async () => respond(pull()));
-    room.panel = { open: vi.fn() };
+    roomServer.current = githubServer(fetchMock).server;
+    const open = vi.fn();
+    room.panel = { open };
     const close = vi.fn();
     const view = await show(close);
-    await click(await view.findByText('Open in side panel'));
-    expect(room.panel.open).toHaveBeenCalledWith({
-      owner: 'mindroom-ai',
-      repo: 'mindroom-chat',
-      number: 200,
-    });
-    expect(close).toHaveBeenCalled();
+    await view.findByText('Add pull request cards');
+    const reads = () => fetchMock.mock.calls.filter(([url]) => url.endsWith('/pulls/200'));
+    expect(reads()).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 6_000);
+    const action = view.getByText('Open in side panel');
+    await click(action);
+    expect(reads()).toHaveLength(1);
+    expect(close).toHaveBeenCalledTimes(1);
+
+    // The host's close is a spy here, so we can select the same PR again in this card.
+    await click(action);
+    const request = { owner: 'mindroom-ai', repo: 'mindroom-chat', number: 200 };
+    expect(open.mock.calls).toEqual([[request], [request]]);
+    expect(open.mock.calls[1]![0]).not.toBe(open.mock.calls[0]![0]);
+    expect(reads()).toHaveLength(1);
   });
 
   it('has no side panel action outside a room page', async () => {

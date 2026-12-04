@@ -182,6 +182,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   resetPullRequestActions();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   roomServer.current = undefined;
 });
@@ -504,6 +505,124 @@ describe('PullRequestPanel', () => {
         return respond(pr);
       });
     const comparisons = () => fetchMock.mock.calls.filter(([url]) => url.includes('/compare/'));
+
+    it('refreshes an aged PR once when the room panel explicitly reopens the same PR', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      serve(withHead({ mergeable: true }));
+      roomServer.current = githubServer(fetchMock).server;
+      const view = await show();
+      await view.findByRole('heading', { name: 'Add pull request cards' });
+      const reads = () => fetchMock.mock.calls.filter(([url]) => url.endsWith('/pulls/200'));
+      const renderRequest = (request: PullRequestRef) =>
+        act(async () => {
+          view.rerender(
+            <QueryClientProvider client={client}>
+              <PullRequestPanel roomId="!room:example.org" request={request} />
+            </QueryClientProvider>
+          );
+        });
+
+      vi.setSystemTime(Date.now() + 6_000);
+      serve(withHead({ title: 'Refresh the cards', mergeable: true }));
+      await renderRequest(REQUEST);
+      expect(reads()).toHaveLength(1);
+
+      await renderRequest({ ...REQUEST });
+      await view.findByRole('heading', { name: 'Refresh the cards' });
+      expect(reads()).toHaveLength(2);
+    });
+
+    it('refreshes the comparison when a cached panel remounts with the same head SHA', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const pr = withHead({ mergeable: true });
+      serve(pr);
+      roomServer.current = githubServer(fetchMock).server;
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const page = (withPanel: boolean) => (
+        <QueryClientProvider client={client}>
+          {withPanel ? <PullRequestPanel roomId="!room:example.org" request={REQUEST} /> : null}
+        </QueryClientProvider>
+      );
+      const view = await renderPluginComponent(page(true), {
+        id: 'pull-requests',
+        plugin,
+        client: emptyMatrixClient,
+      });
+      await waitUntil(() => {
+        expect(comparisons()).toHaveLength(1);
+        const comparing = client.isFetching({ predicate: (q) => q.queryKey.includes('behind') });
+        expect(comparing).toBe(0);
+      });
+      expect(view.queryByRole('button', { name: 'Warnings for main' })).toBeNull();
+
+      view.rerender(page(false));
+      vi.setSystemTime(Date.now() + 6_000);
+      serve(pr, { behind: 2 });
+      view.rerender(page(true));
+
+      await click(await view.findByRole('button', { name: 'Warnings for main' }));
+      expect(view.getByText('feature is 2 commits behind main')).toBeTruthy();
+      expect(comparisons()).toHaveLength(2);
+    });
+
+    it('keeps the cached header while a tab switch refreshes an aged summary', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      serve(withHead({ mergeable: true }));
+      roomServer.current = githubServer(fetchMock).server;
+      const view = await show();
+      const title = await view.findByRole('heading', { name: 'Add pull request cards' });
+      const reads = () => fetchMock.mock.calls.filter(([url]) => url.endsWith('/pulls/200'));
+      const now = Date.now();
+      vi.setSystemTime(now + 6_000);
+      await click(view.getByRole('tab', { name: 'Timeline' }));
+      expect(reads()).toHaveLength(1);
+
+      let release!: (response: Response) => void;
+      const pending = new Promise<Response>((resolve) => (release = resolve));
+      const served = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url) =>
+        url.endsWith('/pulls/200') ? pending : served(url)
+      );
+      vi.setSystemTime(now + 16_000);
+      await click(view.getByRole('tab', { name: 'Summary' }));
+      const indicator = () => view.container.querySelector('[title="Refreshing pull request"]');
+      await waitUntil(() => expect(indicator()?.getAttribute('data-refreshing')).toBe('true'));
+      expect(indicator()?.querySelector('time')).toBeTruthy();
+      expect(view.getByRole('heading', { name: 'Add pull request cards' })).toBe(title);
+      await act(async () =>
+        release(respond(withHead({ title: 'Refresh the cards', mergeable: true })))
+      );
+      await view.findByRole('heading', { name: 'Refresh the cards' });
+      expect(indicator()).toBeNull();
+      expect(reads()).toHaveLength(2);
+    });
+
+    it('keeps the checks button and popover visible while pinning refreshes aged checks', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const checks = () =>
+        respond({
+          check_runs: [{ name: 'ci/test', status: 'completed', conclusion: 'success' }],
+        });
+      serve(withHead({ mergeable: true }), { checks: checks() });
+      roomServer.current = githubServer(fetchMock).server;
+      const view = await show();
+      const button = await view.findByRole('button', {
+        name: 'Open checks: All checks have passed',
+      });
+      const served = fetchMock.getMockImplementation()!;
+      let release!: (response: Response) => void;
+      const pending = new Promise<Response>((resolve) => (release = resolve));
+      fetchMock.mockImplementation(async (url) =>
+        url.includes('/check-runs') ? pending : served(url)
+      );
+
+      vi.setSystemTime(Date.now() + 6_000);
+      await click(button);
+      await waitUntil(() => expect(button.getAttribute('data-refreshing')).toBe('true'));
+      expect(view.getByRole('dialog', { name: 'Checks' }).textContent).toContain('ci/test');
+      await act(async () => release(checks()));
+      await waitUntil(() => expect(button.hasAttribute('data-refreshing')).toBe(false));
+    });
 
     it('links the repository and number', async () => {
       const view = await show();

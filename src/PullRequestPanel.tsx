@@ -15,8 +15,9 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { IconButton as PlainIconButton } from 'folds';
-import { ArrowLeft, ChevronDown, ChevronUp, FileDiff } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, FileDiff, LoaderCircle } from 'lucide-react';
 import { usePanelFrame, usePluginTranslation } from '@mindroom/client-sdk/core';
 import { IconTooltip } from '@mindroom/client-sdk/ui';
 import { useHeaderActions } from './actions/HeaderActions';
@@ -45,6 +46,9 @@ import {
   resolvePullRequestState,
 } from './presentation';
 import {
+  INTERACTION_HOVER_STALE_MS,
+  INTERACTION_OPEN_STALE_MS,
+  refreshPullRequestIfStale,
   useBehindBy,
   useCommits,
   usePullRequest,
@@ -183,6 +187,7 @@ function Header({
   state,
   actions,
   freshness,
+  refreshing,
   scrolls,
   barSwapElement,
   barActionsElement,
@@ -194,6 +199,7 @@ function Header({
   state: NonNullable<ReturnType<typeof resolvePullRequestState>>;
   actions: ReturnType<typeof usePullRequestActions>;
   freshness: ReturnType<typeof baseFreshness>;
+  refreshing: boolean;
   scrolls: boolean;
   barSwapElement: HTMLSpanElement | null;
   barActionsElement: HTMLSpanElement | null;
@@ -376,8 +382,19 @@ function Header({
         <div className="mrpr-panel-meta">
           <PullRequestMetaLine>
             <PullRequestActorLabel key="author" actor={pr.author} profileUrl={pr.author?.url} />
-            <span key="updated" className="mrpr-truncate">
+            <span
+              key="updated"
+              className="mrpr-panel-updated"
+              data-refreshing={refreshing ? 'true' : undefined}
+              title={refreshing ? t('refreshing') : undefined}
+            >
               <RelativeTime timestamp={pr.updatedAt} label={(time) => t('updated', { time })} />
+              {refreshing && (
+                <LoaderCircle
+                  aria-hidden
+                  className="mrpr-icon mrpr-spin mrpr-tone-muted mrpr-refresh-icon"
+                />
+              )}
             </span>
           </PullRequestMetaLine>
           <span className="mrpr-counts">
@@ -489,6 +506,7 @@ function Files({
 type PanelProps = {
   roomId: string;
   request?: unknown;
+  refreshTrigger?: number;
   standalone?: { onBack?: () => void; linkedSessions: ReactNode };
 };
 
@@ -504,7 +522,7 @@ export default function PullRequestPanel(props: PanelProps) {
   );
 }
 
-function Panel({ roomId, request, standalone }: PanelProps) {
+function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
   const t = usePluginTranslation('pull-requests');
   const ref = useMemo(() => readRequest(request), [request]);
   const pullRequestKey = ref ? pullRequestUrl(ref) : '';
@@ -521,7 +539,8 @@ function Panel({ roomId, request, standalone }: PanelProps) {
   }, [inPage, roomId, ref]);
   const query = usePullRequest(ref);
   const { token, forget } = useGitHubToken();
-  const { via, unreadable, key: accessKey } = useGitHubAccess();
+  const access = useGitHubAccess();
+  const { via, unreadable, key: accessKey } = access;
   const { server } = useContext(GitHubServerContext);
   const serverOrigin = server?.origin ?? '';
   const formScope = `${serverOrigin} ${pullRequestKey}`;
@@ -575,6 +594,30 @@ function Panel({ roomId, request, standalone }: PanelProps) {
   const actions = usePullRequestActions(ref, pr);
   // A branch is out of date only while the pull request can still merge.
   const behind = useBehindBy(ref, pr?.baseRef ?? '', pr?.headSha ?? '', pr?.state === 'open');
+  const queryClient = useQueryClient();
+  const frame = usePanelFrame();
+  const panelVisible = inPage || frame?.layout !== 'folded';
+  // Room opens send a new request; the page uses its click counter so filter changes don't count.
+  const openTrigger = inPage ? refreshTrigger : request;
+  const lastCheckedRef = useRef<{ scope: string; tab: Tab; openTrigger: unknown } | undefined>(
+    undefined
+  );
+  // Run after the panel's query hooks so their observers are subscribed on a warm remount.
+  useEffect(() => {
+    if (!panelVisible) {
+      lastCheckedRef.current = undefined;
+      return;
+    }
+    if (!ref || access.pending || access.via === undefined) return;
+    const scope = `${pullRequestKey}\0${access.key}`;
+    const last = lastCheckedRef.current;
+    if (last?.scope !== scope || last.openTrigger !== openTrigger) {
+      refreshPullRequestIfStale(queryClient, ref, access, INTERACTION_OPEN_STALE_MS);
+    } else if (last.tab !== tab) {
+      refreshPullRequestIfStale(queryClient, ref, access, INTERACTION_HOVER_STALE_MS);
+    }
+    lastCheckedRef.current = { scope, tab, openTrigger };
+  }, [access, openTrigger, panelVisible, pullRequestKey, queryClient, ref, tab]);
   const freshness =
     pr?.state === 'open' ? baseFreshness(behind.data, pr.mergeableState) : undefined;
   // Why the panel's token form shows: in the loaded view, for the token MindRoom cannot read, a
@@ -635,7 +678,6 @@ function Panel({ roomId, request, standalone }: PanelProps) {
   useLayoutEffect(() => {
     if (!scrolls && bodyRef.current) bodyRef.current.scrollTop = 0;
   }, [scrolls]);
-  const frame = usePanelFrame();
   const framed = !inPage && frame !== undefined && frame.layout !== 'folded';
   const barActions = loaded ? (
     <span ref={setBarActionsElement} style={{ display: 'contents' }} />
@@ -718,6 +760,7 @@ function Panel({ roomId, request, standalone }: PanelProps) {
               state={state}
               actions={actions}
               freshness={freshness}
+              refreshing={query.isFetching && pr !== undefined}
               scrolls={scrolls}
               barSwapElement={barSwapElement}
               barActionsElement={barActionsElement}

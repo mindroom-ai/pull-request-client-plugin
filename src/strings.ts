@@ -180,6 +180,7 @@ export const en = {
   loading: 'Loading pull request',
   loadingFiles: 'Loading files',
   updated: 'updated {{time}}',
+  refreshing: 'Refreshing pull request',
   receivesChanges: 'receives changes from',
   tab: { summary: 'Summary', timeline: 'Timeline', code: 'Code' },
   // In the More actions menu, over the command it copies.

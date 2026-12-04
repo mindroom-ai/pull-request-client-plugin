@@ -948,6 +948,39 @@
   flex-shrink: 0;
   max-inline-size: 9rem;
 }
+.mrpr-panel-updated {
+  position: relative;
+  min-inline-size: 0;
+  /* Leave room even when idle, so the spinner does not reflow the metadata. */
+  padding-inline-end: 0.875rem;
+}
+.mrpr-panel-updated > time {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mrpr-refresh-icon {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block: 0;
+  margin-block: auto;
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  animation: mrpr-refresh-in 150ms ease 150ms both;
+}
+@keyframes mrpr-refresh-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mrpr-refresh-icon {
+    animation-duration: 0s;
+  }
+}
 
 .mrpr-branches {
   display: flex;
@@ -1438,6 +1471,9 @@
 .mrpr-checks-button:hover {
   background: var(--pr-hover);
   color: var(--pr-fg);
+}
+.mrpr-checks-button[data-refreshing='true'] > .mrpr-icon {
+  opacity: 0.6;
 }
 .mrpr-checks-heading {
   display: flex;

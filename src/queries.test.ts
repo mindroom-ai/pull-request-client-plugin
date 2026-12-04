@@ -4,11 +4,13 @@ import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
 import { act } from './testing/act';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GitHubError, type PullRequest } from './github';
+import { GitHubError, GitHubWriteError, type PullRequest } from './github';
 import plugin from './index';
 import {
+  isSummaryOrChecksPart,
   markPullRequestMerged,
   refreshPullRequest,
+  refreshPullRequestIfStale,
   reloadPullRequest,
   usePullRequest,
 } from './queries';
@@ -19,9 +21,9 @@ const PULL = ['pull-requests', 'pr', 'o', 'r', 7] as const;
 let client: QueryClient;
 const unsubscribes: (() => void)[] = [];
 /** A query of the pull request under `access` that is on screen, answering `answer()`. */
-const shown = (access: boolean | string, answer: () => Promise<unknown>) => {
+const shown = (access: boolean | string, answer: () => Promise<unknown>, ...part: string[]) => {
   const observer = new QueryObserver(client, {
-    queryKey: [...PULL, access],
+    queryKey: [...PULL, access, ...part],
     queryFn: answer,
     retry: false,
   });
@@ -34,6 +36,7 @@ afterEach(() => {
   client.clear();
   localStorage.clear();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('refreshPullRequest', () => {
@@ -59,6 +62,95 @@ describe('refreshPullRequest', () => {
     await settled();
     fail = true;
     await expect(refreshPullRequest(client, REF, true)).resolves.toBe(false);
+  });
+});
+
+describe('refreshPullRequestIfStale', () => {
+  const access = { key: true, via: 'token', pending: false } as const;
+  const age = 5_000;
+
+  it('refreshes only aged, active, non-refused matches under the chosen access', async () => {
+    client = new QueryClient();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const now = Date.now();
+    const summary = vi.fn(async () => ({ state: 'open' }));
+    const checks = vi.fn(async () => []);
+    const reviews = vi.fn(async () => []);
+    const other = vi.fn(async () => ({ state: 'open' }));
+    const refused = vi.fn(async () => {
+      throw new GitHubError('notFound', 404);
+    });
+    const inactive = vi.fn(async () => []);
+    shown(true, summary);
+    shown(true, checks, 'checks', 'current');
+    shown(true, refused, 'checks', 'old');
+    shown(true, reviews, 'reviews');
+    shown(false, other);
+    await client.fetchQuery({ queryKey: [...PULL, true, 'checks', 'inactive'], queryFn: inactive });
+    await settled();
+
+    const refresh = () =>
+      refreshPullRequestIfStale(client, REF, access, age, {
+        openOnly: true,
+        match: isSummaryOrChecksPart,
+      });
+    vi.setSystemTime(now + age - 1);
+    refresh();
+    expect(summary).toHaveBeenCalledTimes(1);
+    expect(checks).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(now + age);
+    refreshPullRequestIfStale(client, REF, { ...access, pending: true }, age);
+    refreshPullRequestIfStale(client, REF, { ...access, key: false, via: undefined }, age);
+    expect(summary).toHaveBeenCalledTimes(1);
+    expect(other).toHaveBeenCalledTimes(1);
+    refresh();
+    refresh(); // The same interaction can reach the cache from both opener and panel.
+    expect(summary).toHaveBeenCalledTimes(2);
+    expect(checks).toHaveBeenCalledTimes(2);
+    for (const skipped of [reviews, other, refused, inactive])
+      expect(skipped).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['rateLimited', 429],
+    ['badToken', 401],
+  ] as const)('skips a settled head-branch query after a %s refusal', async (kind, status) => {
+    client = new QueryClient();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const headBranch = vi.fn(async () => {
+      throw new GitHubWriteError(kind, status);
+    });
+    shown(true, headBranch, 'head-branch', 'repo-id', 'feature');
+    await settled();
+
+    vi.setSystemTime(Date.now() + age);
+    refreshPullRequestIfStale(client, REF, access, age);
+    expect(headBranch).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips cold reads and throttles a transient failure from the error timestamp', async () => {
+    client = new QueryClient();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let fail!: (error: Error) => void;
+    const read = vi.fn(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        })
+    );
+    shown(true, read);
+    const refresh = () => refreshPullRequestIfStale(client, REF, access, age);
+    vi.setSystemTime(Date.now() + age);
+    refresh();
+    expect(read).toHaveBeenCalledTimes(1);
+    fail(new GitHubError('failed', 502));
+    await settled();
+    refresh();
+    expect(read).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + age);
+    refresh();
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -1,7 +1,8 @@
 // Ported from T3 Code (https://github.com/pingdotgg/t3code, apps/web/src/components/pullRequest/PullRequestLinkPreview.tsx at 8ab427c6), MIT, Copyright (c) 2026 T3 Tools Inc. See NOTICE.
 // The card a pull request link in a message opens: the app draws its glass menu around this, and
 // the card draws the pull request's summary and its actions as menu rows.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Icons } from 'folds';
 import {
   useRoomSidePanel,
@@ -21,10 +22,16 @@ import {
 } from './presentation';
 import { LinkedThreads } from './LinkedThreads';
 import { usePullRequestStatus } from './pullRequestStatus';
+import {
+  INTERACTION_HOVER_STALE_MS,
+  INTERACTION_OPEN_STALE_MS,
+  isSummaryOrChecksPart,
+  refreshPullRequestIfStale,
+} from './queries';
 import { usePullRequestLinkedThreads } from './threadPullRequests';
 import { useBannerRefetch } from './ThreadPullRequestMenuRows';
 import { pluginRootStyle } from './theme';
-import { RoomGitHub } from './token';
+import { RoomGitHub, useGitHubAccess } from './token';
 
 const parse = (href: string) => {
   try {
@@ -62,6 +69,18 @@ function Card({ href, roomId, close, hover }: MessageLinkHoverCardProps & { hove
   const linked = usePullRequestLinkedThreads(ref, roomId);
   const panel = useRoomSidePanel('pull-requests', 'pull-request');
   const [copied, setCopied] = useState(false);
+  const queryClient = useQueryClient();
+  const access = useGitHubAccess();
+  useEffect(() => {
+    if (!ref) return;
+    refreshPullRequestIfStale(
+      queryClient,
+      ref,
+      access,
+      hover ? INTERACTION_HOVER_STALE_MS : INTERACTION_OPEN_STALE_MS,
+      { openOnly: hover, match: isSummaryOrChecksPart }
+    );
+  }, [access, hover, queryClient, ref]);
   if (!ref) return null;
   const mark = checks && pullRequestChecksStatePresentation(checks);
 
@@ -134,7 +153,7 @@ function Card({ href, roomId, close, hover }: MessageLinkHoverCardProps & { hove
             label={t('openInSidePanel')}
             icon={Icons.Code}
             onSelect={() => {
-              panel.open(ref);
+              panel.open({ ...ref });
               close?.();
             }}
           />

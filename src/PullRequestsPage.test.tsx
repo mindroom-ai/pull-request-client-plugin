@@ -44,6 +44,20 @@ describe('Pull Requests page', () => {
     expect(prReads()).toContain('https://api.github.com/repos/acme/widgets/pulls/43');
   });
 
+  it('refreshes the PR already in the URL without pushing a duplicate history entry', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    servers.set(otherRoom, githubServer(github).server);
+    const { view } = await setup(fixture(), `${root}/Acme/Widgets/43`);
+    await view.findByRole('heading', { name: 'Inspect the bearings' });
+    const path = view.getByLabelText('Current route');
+    const historyKey = path.getAttribute('data-history-key');
+    vi.setSystemTime(Date.now() + 6_000);
+    await click(await view.findByRole('button', { name: /widgets #43/ }));
+    expect(prReads().filter((url) => url.endsWith('/43'))).toHaveLength(2);
+    expect(path.getAttribute('data-history-key')).toBe(historyKey);
+    expect(path.textContent).toBe(`${root}/Acme/Widgets/43`);
+  });
+
   it('filters the page by repository and clears it together with the other filters', async () => {
     const data = fixture();
     data.link(data.nursery, '$Upgrade the jig', 44, undefined, 'acme/gadgets');
