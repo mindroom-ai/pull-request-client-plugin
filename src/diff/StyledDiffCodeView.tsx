@@ -7,10 +7,11 @@ import {
   type CodeViewReactOptions,
   type ControlledCodeViewProps,
 } from '@pierre/diffs/react';
-import { useMemo, type Ref } from 'react';
+import { useLayoutEffect, useMemo, type Ref } from 'react';
 
 import { useRootFontSize } from '../rootFontSize';
 import { DIFF_SURFACE_THEME_UNSAFE_CSS } from './diffRendering';
+import { DIFFS_CONTAINER_TAG, stripPierreDeadHasRule } from './stripPierreDeadHasRule';
 
 export const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
 /* Code reads left to right in every app language, as the app's code blocks do. Sizes are in rem,
@@ -235,6 +236,28 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
   unsafeCSSExtra,
   ...props
 }: StyledDiffCodeViewProps<LAnnotation>) {
+  useLayoutEffect(() => {
+    stripPierreDeadHasRule();
+    try {
+      const registry = globalThis.customElements;
+      if (registry?.get?.(DIFFS_CONTAINER_TAG) || typeof registry?.whenDefined !== 'function')
+        return;
+
+      let cancelled = false;
+      void registry.whenDefined(DIFFS_CONTAINER_TAG).then(
+        () => {
+          if (!cancelled) stripPierreDeadHasRule();
+        },
+        () => {}
+      );
+      return () => {
+        cancelled = true;
+      };
+    } catch {
+      // Custom element APIs may be unavailable in partial DOM implementations.
+    }
+  }, []);
+
   const rem = useRootFontSize();
   const itemMetrics = useMemo(
     () => ({
