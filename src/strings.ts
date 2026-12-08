@@ -79,6 +79,7 @@ export const en = {
     resizeFiles: 'Resize the files',
     collapseFolders: 'Collapse all folders',
     expandFolders: 'Expand all folders',
+    hideFiles: 'Hide files',
     folderLines_one: '{{path}}: {{additions}} line added, {{deletions}} removed',
     folderLines_other: '{{path}}: {{additions}} lines added, {{deletions}} removed',
     scope: 'Diff scope: {{label}}',
