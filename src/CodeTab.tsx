@@ -452,9 +452,13 @@ export function CodeTab({
     if (!refocusFiles.current) return;
     refocusFiles.current = false;
     filesButtonRef.current?.focus({ preventScroll: true });
-  }, [wide]);
+  }, [wide, sidebarOpen]);
   const stacked = wide === false;
   const showSidebar = wide === true && sidebarOpen;
+  const hideSidebar = () => {
+    refocusFiles.current = true;
+    setSidebarOpen(false);
+  };
   const access = useGitHubAccess();
   const canLoadDiffFiles = access.via !== undefined && !access.pending;
   const viewerRef = useRef<CodeViewHandle<ThreadGroup, undefined>>(null);
@@ -1340,6 +1344,7 @@ export function CodeTab({
                 entries={entries}
                 initialExpansion="open"
                 onSelectFile={reveal}
+                onHide={hideSidebar}
               />
             </FileTreeColumn>
           ) : null}

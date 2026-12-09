@@ -1206,7 +1206,7 @@ describe('CodeTab', () => {
 
     const headerWithDistribution = view.props?.renderCodeViewHeader;
     expect(headerWithDistribution).toBeTypeOf('function');
-    await click(tab.getByRole('button', { name: 'Files' }));
+    await click(tab.getByRole('button', { name: 'Hide files' }));
     expect(view.props?.options).toBe(initialOptions);
     expect(view.props?.renderCodeViewHeader).toBe(headerWithDistribution);
     expect(view.props?.renderCodeViewFooter).toBe(initialFooter);
@@ -1315,6 +1315,7 @@ describe('CodeTab', () => {
       const stackedList = tab.getByRole('list', { name: /^Files of/ });
       expect(diffView.contains(stackedList)).toBe(true);
       expect(stackedList.getAttribute('data-initial-expansion')).toBe('closed');
+      expect(tab.queryByRole('button', { name: 'Hide files' })).toBeNull();
       expect(tab.container.querySelector('.mrpr-code-tree')).toBeNull();
       expect(
         (tab.container.querySelector('.mrpr-code-diffs') as HTMLElement).style.getPropertyValue(
@@ -1374,6 +1375,23 @@ describe('CodeTab', () => {
       const list = tab.getByRole('list', { name: /^Files of/ });
       expect(diffView.contains(list)).toBe(false);
       expect(list.getAttribute('data-initial-expansion')).toBe('open');
+    });
+
+    it('hides the wide Files tree from its header and returns focus to the toolbar', async () => {
+      codeWidth = 640;
+      const tab = await show();
+      const toggle = tab.getByRole('button', { name: 'Files' });
+      const hide = tab.getByRole('button', { name: 'Hide files' });
+      act(() => hide.focus());
+      await click(hide);
+      expect(tab.queryByRole('list', { name: /^Files of/ })).toBeNull();
+      expect(toggle.getAttribute('aria-pressed')).toBe('false');
+      expect(document.activeElement).toBe(toggle);
+
+      await click(toggle);
+      expect(toggle.getAttribute('aria-pressed')).toBe('true');
+      expect(tab.getByRole('list', { name: /^Files of/ })).toBeTruthy();
+      expect(tab.getByRole('button', { name: 'Hide files' })).toBeTruthy();
     });
 
     it('disables Go to files when no CodeView is mounted and uses instant scroll under reduced motion', async () => {

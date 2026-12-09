@@ -8,7 +8,7 @@ import type {
   GitStatusEntry,
 } from '@pierre/trees';
 import { FileTree, useFileTree, useFileTreeSelector } from '@pierre/trees/react';
-import { ChevronsDownUp, ChevronsUpDown } from 'lucide-react';
+import { ChevronsDownUp, ChevronsUpDown, PanelLeftClose } from 'lucide-react';
 import {
   useEffect,
   useInsertionEffect,
@@ -110,6 +110,7 @@ interface DiffFileTreeProps {
   readonly onSelectFile: (path: string) => void;
   readonly ariaLabel: string;
   readonly initialExpansion?: TreeInitialExpansion;
+  readonly onHide?: () => void;
 }
 
 /** What the tree shows besides its paths, by the model's paths. */
@@ -125,8 +126,8 @@ interface CarriedTree extends TreeView {
   readonly initialExpansion: TreeInitialExpansion;
   /** How far it was scrolled, in rows. */
   readonly scrolledRows: number;
-  /** Where the keyboard's focus was in it: on a row or on the header's button. */
-  readonly focused: 'row' | 'header' | null;
+  /** Where the keyboard's focus was in it: on a row or a header action. */
+  readonly focused: 'row' | 'fold' | 'hide' | null;
 }
 
 function directoryStatesOf(
@@ -207,6 +208,7 @@ function SizedDiffFileTree({
   onSelectFile,
   ariaLabel,
   initialExpansion,
+  onHide,
   itemHeight,
   carried,
 }: Omit<DiffFileTreeProps, 'initialExpansion'> & {
@@ -300,17 +302,20 @@ function SizedDiffFileTree({
     () => () => {
       const tree = treeRef.current;
       const paths = mountedPresentationRef.current?.paths ?? [];
+      const headerButton = tree?.querySelector<HTMLElement>('[data-tree-action]:focus');
+      const action = headerButton?.dataset.treeAction;
       carried.current = {
         initialExpansion,
         selectedPaths: model.getSelectedPaths(),
         ...directoryStatesOf(model, collectDirectoryPaths(paths)),
         focusedPath: model.getFocusedPath(),
         scrolledRows: (scrollElementOf(tree)?.scrollTop ?? 0) / model.getItemHeight(),
-        focused: tree?.querySelector('file-tree-container')?.matches(':focus-within')
-          ? 'row'
-          : tree?.querySelector('.mrpr-tree-header')?.contains(document.activeElement)
-            ? 'header'
-            : null,
+        focused:
+          action === 'fold' || action === 'hide'
+            ? action
+            : tree?.querySelector('file-tree-container')?.matches(':focus-within')
+              ? 'row'
+              : null,
       };
     },
     [carried, initialExpansion, model]
@@ -345,8 +350,10 @@ function SizedDiffFileTree({
         queueMicrotask(() => {
           syncingSelectionRef.current = false;
         });
-        if (before.focused === 'header') {
-          treeRef.current?.querySelector<HTMLElement>('.mrpr-tree-header button')?.focus();
+        if (before.focused === 'fold' || before.focused === 'hide') {
+          treeRef.current
+            ?.querySelector<HTMLElement>(`[data-tree-action="${before.focused}"]`)
+            ?.focus();
         }
         // Once Pierre has drawn the rows, at the row it showed first, and with the focus.
         requestAnimationFrame(() => {
@@ -423,6 +430,7 @@ function SizedDiffFileTree({
                 size="300"
                 radii="300"
                 aria-label={foldLabel}
+                data-tree-action="fold"
                 onClick={() =>
                   setAllDirectoriesExpanded(model, directoryPaths, !allDirectoriesExpanded)
                 }
@@ -432,6 +440,22 @@ function SizedDiffFileTree({
                 ) : (
                   <ChevronsUpDown aria-hidden className="mrpr-button-icon" />
                 )}
+              </IconButton>
+            )}
+          </IconTooltip>
+        ) : null}
+        {onHide ? (
+          <IconTooltip label={t('code.hideFiles')}>
+            {(triggerRef) => (
+              <IconButton
+                ref={triggerRef}
+                size="300"
+                radii="300"
+                aria-label={t('code.hideFiles')}
+                data-tree-action="hide"
+                onClick={onHide}
+              >
+                <PanelLeftClose aria-hidden className="mrpr-button-icon mrpr-fold-icon" />
               </IconButton>
             )}
           </IconTooltip>

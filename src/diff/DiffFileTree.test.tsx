@@ -28,6 +28,16 @@ const captureModels = () => {
   return models;
 };
 
+const settleZoom = async () => {
+  await act(async () => {
+    document.documentElement.style.fontSize = '24px';
+    await Promise.resolve();
+  });
+  await act(async () => {
+    vi.advanceTimersByTime(300);
+  });
+};
+
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   // jsdom reports the tree's stylesheet, which it cannot parse and a browser reads, as an error.
@@ -89,6 +99,7 @@ describe('DiffFileTree', () => {
     );
     const [model] = models;
     expect(tab.getByRole('button', { name: 'Expand all folders' })).toBeTruthy();
+    expect(tab.queryByRole('button', { name: 'Hide files' })).toBeNull();
     expect(dir(model, 'docs/').isExpanded()).toBe(false);
     expect(dir(model, 'src/session/').isExpanded()).toBe(false);
 
@@ -101,6 +112,59 @@ describe('DiffFileTree', () => {
     expect(await tab.findByRole('button', { name: 'Expand all folders' })).toBeTruthy();
     expect(dir(model, 'docs/').isExpanded()).toBe(false);
     expect(dir(model, 'src/session/').isExpanded()).toBe(false);
+  });
+
+  it('puts Hide files beside the folder toggle and keeps it available on a flat tree', async () => {
+    const flat: DiffFileTreeEntry[] = [
+      { path: 'README.md', status: 'modified', additions: 1, deletions: 0 },
+    ];
+    const entries: DiffFileTreeEntry[] = [
+      ...flat,
+      { path: 'docs/guide.md', status: 'added', additions: 2, deletions: 0 },
+    ];
+    const onHide = vi.fn();
+    const props = { onSelectFile: () => {}, ariaLabel: 'Changed files', onHide };
+    const tab = await renderPluginComponent(<DiffFileTree entries={entries} {...props} />, {
+      id: 'pull-requests',
+      plugin,
+    });
+    const hide = tab.getByRole('button', { name: 'Hide files' });
+    const collapse = tab.getByRole('button', { name: 'Collapse all folders' });
+    expect(collapse.nextElementSibling).toBe(hide);
+    await act(async () => collapse.click());
+    expect(tab.getByRole('button', { name: 'Expand all folders' }).nextElementSibling).toBe(hide);
+    await act(async () => hide.click());
+    expect(onHide).toHaveBeenCalledTimes(1);
+
+    await act(async () => tab.rerender(<DiffFileTree entries={flat} {...props} />));
+    expect(tab.queryByRole('button', { name: /all folders/ })).toBeNull();
+    expect(tab.getByRole('button', { name: 'Hide files' })).toBeTruthy();
+  });
+
+  it.each(['Hide files', 'Collapse all folders'])('refocuses %s after zoom', async (name) => {
+    vi.useFakeTimers();
+    const entries: DiffFileTreeEntry[] = [
+      { path: 'docs/guide.md', status: 'added', additions: 2, deletions: 0 },
+    ];
+    const tab = await renderPluginComponent(
+      <DiffFileTree
+        entries={entries}
+        onSelectFile={() => {}}
+        ariaLabel="Changed files"
+        onHide={vi.fn()}
+      />,
+      { id: 'pull-requests', plugin }
+    );
+    const button = tab.getByRole('button', { name });
+    act(() => button.focus());
+    expect(document.activeElement).toBe(button);
+
+    await settleZoom();
+    const zoomedButton = tab.getByRole('button', { name });
+    expect(zoomedButton).not.toBe(button);
+    expect(document.activeElement).toBe(zoomedButton);
+    vi.useRealTimers();
+    await act(async () => tab.unmount());
   });
 
   it('preserves expanded and collapsed directories across refetches and zoom remounts under closed baseline', async () => {
@@ -153,13 +217,7 @@ describe('DiffFileTree', () => {
     expect(dir(first, 'lib/').isExpanded()).toBe(false);
 
     // Page zoom remounts SizedDiffFileTree after settle: carried state preserves expanded src/session/.
-    await act(async () => {
-      document.documentElement.style.fontSize = '24px';
-      await Promise.resolve();
-    });
-    await act(async () => {
-      vi.advanceTimersByTime(300);
-    });
+    await settleZoom();
     const zoomed = models.at(-1);
     expect(zoomed).not.toBe(first);
     expect(dir(zoomed, 'src/session/').isExpanded()).toBe(true);
