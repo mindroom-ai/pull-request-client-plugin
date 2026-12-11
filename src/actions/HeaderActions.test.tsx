@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from '../testing/act';
+import { MindroomServerError } from '@mindroom/client-sdk/server';
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PullRequest, PullRequestRef } from '../github';
 import plugin from '../index';
 import { usePullRequest } from '../queries';
+import { githubServer } from '../testing/mindroomServer';
+import { GitHubServerContext } from '../token';
 import { useHeaderActions } from './HeaderActions';
 import {
   resetPullRequestActions,
@@ -308,6 +311,45 @@ describe('HeaderActions', () => {
     await click(row(view, 'Close pull request'));
     await click(row(view, 'Confirm close?'));
     await waitUntil(() => expect(view.getByRole('status').textContent).toBe(line));
+  });
+
+  it('refreshes the pull request and warns before retrying an unconfirmed write', async () => {
+    localStorage.clear();
+    let state = 'open';
+    const { server, githubRequests } = githubServer(async (url, init) => {
+      if (url !== PULL) return fetchMock(url, init);
+      if (init?.method === 'PATCH') {
+        state = 'closed';
+        throw new MindroomServerError('No answer', 0, undefined, { outcomeUnknown: true });
+      }
+      return respond({ title: 'T', state, mergeable: true, node_id: 'PR_kw7' });
+    });
+    const WithQuery = () => {
+      const { data } = usePullRequest(ref);
+      return data ? <Harness pullRequest={data} /> : null;
+    };
+    const view = await renderPluginComponent(
+      <QueryClientProvider client={client}>
+        <GitHubServerContext.Provider value={{ server, pending: false }}>
+          <WithQuery />
+        </GitHubServerContext.Provider>
+      </QueryClientProvider>,
+      { id: 'pull-requests', plugin }
+    );
+    await waitUntil(() => expect(view.getByRole('button', { name: 'Squash and merge' })));
+    await openMenu(view);
+    await click(row(view, 'Close pull request'));
+    await click(row(view, 'Confirm close?'));
+    await waitUntil(() =>
+      expect(view.getByRole('status').textContent).toBe(
+        'Could not close this pull request GitHub did not confirm this action; check the refreshed state before retrying.'
+      )
+    );
+    expect(
+      githubRequests()
+        .filter(({ path }) => path === '/repos/o/r/pulls/7')
+        .map(({ method }) => method)
+    ).toEqual(['GET', 'PATCH', 'GET']);
   });
 
   it('keeps its status region in place, so that what it says next is announced', async () => {

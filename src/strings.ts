@@ -282,6 +282,8 @@ export const en = {
       server: 'GitHub answered with an error.',
       branchMoved: 'The branch has new commits since this pull request, so it was not deleted.',
       pullRequestOpen: 'This pull request is open again, so its branch was not deleted.',
+      outcomeUnknown:
+        'GitHub did not confirm this action; check the refreshed state before retrying.',
       failed: 'Could not reach GitHub.',
     },
     dismiss: 'Dismiss',
