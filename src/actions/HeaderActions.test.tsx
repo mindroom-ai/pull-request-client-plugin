@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from '../testing/act';
 import { MindroomServerError } from '@mindroom/client-sdk/server';
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
@@ -313,24 +313,32 @@ describe('HeaderActions', () => {
     await waitUntil(() => expect(view.getByRole('status').textContent).toBe(line));
   });
 
+  const unreadHint =
+    'GitHub did not confirm this action, and the pull request could not be refreshed. Refresh or check GitHub before retrying.';
   it.each([
-    ['succeeds', 'GitHub did not confirm this action. Check the refreshed state before retrying.'],
     [
-      'fails',
-      'GitHub did not confirm this action, and the pull request could not be refreshed. Refresh or check GitHub before retrying.',
+      'succeeds',
+      'GitHub did not confirm this action. Check the refreshed state before retrying.',
+      ['GET', 'PATCH', 'GET'],
     ],
-  ] as const)('warns about an unconfirmed write when the refresh %s', async (refresh, hint) => {
+    ['fails', unreadHint, ['GET', 'PATCH', 'GET', 'GET', 'GET']],
+    ['is paused offline', unreadHint, ['GET', 'PATCH']],
+  ] as const)('warns of an unconfirmed write when refresh %s', async (refresh, hint, requests) => {
     localStorage.clear();
     client.setQueryDefaults(pullRequestKey(ref), { retryDelay: 0 });
-    const unread = refresh === 'fails';
+    const paused = refresh === 'is paused offline';
+    const unread = refresh !== 'succeeds';
     let state = 'open';
     const { server, githubRequests } = githubServer(async (url, init) => {
       if (url !== PULL) return fetchMock(url, init);
       if (init?.method === 'PATCH') {
         state = 'closed';
+        if (paused) onlineManager.setOnline(false);
         throw new MindroomServerError('No answer', 0, undefined, { outcomeUnknown: true });
       }
-      if (unread && state === 'closed') return respond({ message: 'Server Error' }, 502);
+      if (refresh === 'fails' && state === 'closed') {
+        return respond({ message: 'Server Error' }, 502);
+      }
       return respond({ title: 'T', state, mergeable: true, node_id: 'PR_kw7' });
     });
     const WithQuery = () => {
@@ -345,23 +353,37 @@ describe('HeaderActions', () => {
       </QueryClientProvider>,
       { id: 'pull-requests', plugin }
     );
-    await waitUntil(() => expect(view.getByRole('button', { name: 'Squash and merge' })));
-    await openMenu(view);
-    await click(row(view, 'Close pull request'));
-    await click(row(view, 'Confirm close?'));
-    await waitUntil(() => {
-      const status = view.getByRole('status');
-      expect(status.querySelector('strong')?.textContent).toBe('Action not confirmed');
-      expect(status.textContent).toBe(`Action not confirmed ${hint}`);
-    });
-    await openMenu(view);
-    expect(row(view, unread ? 'Close pull request' : 'Reopen pull request')).toBeTruthy();
-    expect(
-      githubRequests()
-        .filter(({ path }) => path === '/repos/o/r/pulls/7')
-        .map(({ method }) => method)
-    ).toEqual(unread ? ['GET', 'PATCH', 'GET', 'GET', 'GET'] : ['GET', 'PATCH', 'GET']);
-    view.unmount();
+    try {
+      await waitUntil(() => expect(view.getByRole('button', { name: 'Squash and merge' })));
+      await openMenu(view);
+      await click(row(view, 'Close pull request'));
+      await click(row(view, 'Confirm close?'));
+      await waitUntil(() => {
+        const status = view.getByRole('status');
+        expect(status.querySelector('strong')?.textContent).toBe('Action not confirmed');
+        expect(status.textContent).toBe(`Action not confirmed ${hint}`);
+      });
+      await openMenu(view);
+      expect(row(view, unread ? 'Close pull request' : 'Reopen pull request')).toBeTruthy();
+      expect(
+        githubRequests()
+          .filter(({ path }) => path === '/repos/o/r/pulls/7')
+          .map(({ method }) => method)
+      ).toEqual(requests);
+      expect(
+        client.getQueryState([...pullRequestKey(ref), `server:${server.origin}:octo:0`])
+      ).toMatchObject({
+        status: refresh === 'fails' ? 'error' : 'success',
+        fetchStatus: paused ? 'paused' : 'idle',
+        isInvalidated: unread,
+      });
+    } finally {
+      view.unmount();
+      if (paused) {
+        client.clear();
+        onlineManager.setOnline(true);
+      }
+    }
   });
 
   it('keeps its status region in place, so that what it says next is announced', async () => {

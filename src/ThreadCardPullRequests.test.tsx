@@ -436,8 +436,8 @@ describe('ThreadCardPullRequests', () => {
           onlineManager.setOnline(false);
         }
         const refresh = refreshPullRequest(client, ref, access);
+        await expect(refresh).resolves.toBe(!offline);
         if (offline) {
-          await refresh;
           expect(client.getQueryState(cacheKey)?.fetchStatus).toBe('paused');
           onlineManager.setOnline(true);
         }
@@ -445,7 +445,6 @@ describe('ThreadCardPullRequests', () => {
           expect(proxiedSummaries(mindroom)).toEqual([1, 2, 3, 4, 12]);
           expect(client.getQueryData(cacheKey)).toMatchObject({ state: 'closed' });
         });
-        await expect(refresh).resolves.toBe(true);
       } finally {
         onlineManager.setOnline(true);
         cards.release();

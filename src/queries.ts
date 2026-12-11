@@ -93,9 +93,9 @@ function invalidateAfterWrite(client: QueryClient, filters: InvalidateQueryFilte
 }
 
 /**
- * After a write: everything read of the pull request is stale and asked again, and the promise
- * settles once the pull request itself is read again. Its other parts (the files, the checks,
- * the comments) are not waited for: a large pull request's files take long, and nothing that
+ * After a write: everything read of the pull request is stale and asked again. The promise waits
+ * for the pull request itself unless its refetch starts paused. It does not wait for other parts
+ * (files, checks, comments): a large pull request's files take long, and nothing that
  * depends on the write reads them. Resolves to whether that read worked: false leaves on screen
  * the pull request from before the write. True also when nothing on screen reads it. Only active
  * queries refetch. `access`, the key of the access the write used, is the read that counts:
@@ -116,7 +116,12 @@ export async function refreshPullRequest(
   void invalidateAfterWrite(queryClient, { queryKey, predicate: (query) => !read(query) });
   await invalidateAfterWrite(queryClient, { queryKey, predicate: read });
   const active = queryClient.getQueryCache().findAll({ queryKey, predicate: read, type: 'active' });
-  return active.every((query) => query.state.status !== 'error');
+  return active.every(
+    (query) =>
+      query.state.status !== 'error' &&
+      query.state.fetchStatus !== 'paused' &&
+      !query.state.isInvalidated
+  );
 }
 
 /** Reloads a pull request's queries bypassing cached ETags (after a write or manual refresh). */
