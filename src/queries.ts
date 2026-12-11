@@ -199,7 +199,7 @@ export const answerOf = <T>(query: { data: T | undefined; error: unknown }) =>
   isRefused(query) ? undefined : query.data;
 
 // Mark overview observers without changing the query key shared with foreground surfaces.
-const BACKGROUND_READ = { meta: { mindroomPullRequestsBackground: true } } as const;
+export const BACKGROUND_READ = { meta: { mindroomPullRequestsBackground: true } } as const;
 
 /** Observer-specific controls for automatic refetching. `enabled: false` reads only what is cached. */
 export type RefetchOptions = {
