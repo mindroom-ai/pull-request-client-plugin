@@ -15,6 +15,7 @@ import {
 import { usePullRequestStatus } from './pullRequestStatus';
 import {
   answerOf,
+  BACKGROUND_READ,
   INTERACTION_MENU_STALE_MS,
   isSummaryOrChecksPart,
   NO_FOCUS_REFETCH,
@@ -50,6 +51,7 @@ const STALE_ON_MOUNT: RefetchOptions = {
 };
 const FOLLOWING: RefetchOptions = {
   ...STALE_ON_MOUNT,
+  ...BACKGROUND_READ,
   refetchOnWindowFocus: unlessRefused,
   refetchInterval: (query) =>
     unlessRefused(query) && (query.state.data as PullRequest | undefined)?.state === 'open'
@@ -60,9 +62,11 @@ const FOLLOWING: RefetchOptions = {
 
 /**
  * How the open thread's banner reads its pull requests: `following` for its button, which stays
- * mounted as long as the thread shows, else for its menu's rows. With a token or MindRoom's
- * connection GitHub allows 5,000 requests an hour, and a token's own read of a pull request
- * unchanged since, answered with a 304, costs none (one through MindRoom is an ordinary request):
+ * mounted as long as the thread shows, else for its menu's rows and single-PR link hovers.
+ * The menu adds background priority separately so link hover reads stay in the foreground.
+ * With a token or MindRoom's connection GitHub allows 5,000 requests an hour, and a token's own
+ * read of a pull request unchanged since, answered with a 304, costs none (one through MindRoom
+ * is an ordinary request):
  * on mount, the menu refreshes answers at least two minutes old. Open/draft PRs also refresh on
  * menu open when their answers are at least 30 seconds old (`INTERACTION_MENU_STALE_MS`);
  * merged/closed PRs keep the two-minute mount policy. The button refreshes when the page shows
@@ -157,7 +161,7 @@ export function ThreadPullRequestMenuRows({
   onClose: () => void;
 }) {
   const t = usePluginTranslation('pull-requests');
-  const refetch = useBannerRefetch(false);
+  const refetch = { ...useBannerRefetch(false), ...BACKGROUND_READ };
   const answers = usePullRequests(pullRequests, refetch).map(answerOf);
   const queryClient = useQueryClient();
   const access = useGitHubAccess();

@@ -16,7 +16,9 @@ import { pullRequestKey, usePullRequest } from './queries';
 import { trapOptions } from './testing/focusTrapStandIn';
 import { githubServer } from './testing/mindroomServer';
 import { linkedRoom, type TestLink, type TestWorktree } from './testing/linkedRoom';
+import { emptyMatrixClient } from './testing/matrixClient';
 import { ThreadPullRequestsButton } from './ThreadPullRequestsButton';
+import { PullRequestLinkHoverCard } from './PullRequestCard';
 import { useGitHubToken } from './token';
 
 vi.mock('focus-trap-react', async () => ({
@@ -68,6 +70,15 @@ const serve = (pulls: Record<number, unknown>, hold?: number) =>
       });
     return body === undefined ? respond({ message: 'Not Found' }, 404) : respond(body);
   });
+const holdGitHubReplies = (body: (url: string) => unknown) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  fetchMock.mockImplementation(async (url) => {
+    await held;
+    return respond(body(url));
+  });
+  return release;
+};
 // Where `usePluginStorage` keeps the GitHub token of the test's account.
 const TOKEN_KEY = 'mindroom.plugin:%40plugin-tester%3Aexample.org/pull-requests/githubToken';
 const withToken = () => localStorage.setItem(TOKEN_KEY, 'ghp_test');
@@ -326,6 +337,71 @@ describe('ThreadPullRequestsButton', () => {
     expect(mindroom.githubRequests().map(({ path }) => path)).toEqual([
       '/repos/mindroom-ai/mindroom-chat/pulls/1',
     ]);
+  });
+
+  it('caps banner proxy reads at four and promotes a queued read on link hover', async () => {
+    const mindroom = githubServer(fetchMock);
+    roomServer.current = mindroom.server;
+    client.setQueryData(['pull-requests-github-status', mindroom.server.origin], {
+      connected: true,
+      login: 'octo',
+      via: 'app',
+    });
+    const links = [1, 2, 3, 4, 5, 6].map((number) => ({ number }));
+    const requested = () => mindroom.githubRequests().map(({ path }) => path.split('/').at(-1));
+    const release = holdGitHubReplies(() => pull('merged'));
+    try {
+      await show(links);
+      expect(client.isFetching()).toBe(links.length);
+      expect(requested()).toEqual(['1', '2', '3', '4']);
+
+      await renderPluginComponent(
+        <QueryClientProvider client={client}>
+          <PullRequestLinkHoverCard
+            href="https://github.com/mindroom-ai/mindroom-chat/pull/6"
+            roomId={ROOM_ID}
+          />
+        </QueryClientProvider>,
+        { id: 'pull-requests', plugin, client: emptyMatrixClient }
+      );
+      expect(requested()).toEqual(['1', '2', '3', '4', '6']);
+    } finally {
+      await act(async () => {
+        release();
+        await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+      });
+    }
+    expect(requested()).toEqual(['1', '2', '3', '4', '6', '5']);
+  });
+
+  it.each([4, 6])('caps proxy read jobs at four for a menu with %i PRs', async (count) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const mindroom = githubServer(fetchMock);
+    roomServer.current = mindroom.server;
+    const links = Array.from({ length: count }, (_, i) => ({ number: i + 1 }));
+    serve(Object.fromEntries(links.map(({ number }) => [number, pull('open')])));
+    const { view } = await show(links);
+    await view.findByRole('button', { name: `Pull requests (${count}): Open` });
+    await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+
+    // In the larger menu, the cached open PRs also refresh at the menu's 30-second threshold.
+    const stale = count > 4;
+    if (stale) vi.setSystemTime(Date.now() + 31_000);
+    mindroom.server.request.mockClear();
+    const release = holdGitHubReplies((url) => (url.includes('/pulls/') ? pull('open') : {}));
+    try {
+      await openMenu(view);
+      expect(client.isFetching()).toBe(stale ? 2 * count : count);
+      // Count each checks job once: it requests both check runs and commit statuses.
+      const jobs = mindroom.githubRequests().filter(({ path }) => !path.includes('/status?'));
+      expect(jobs).toHaveLength(4);
+    } finally {
+      await act(async () => {
+        release();
+        await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+      });
+    }
+    expect(mindroom.githubRequests()).toHaveLength((stale ? 3 : 2) * count);
   });
 
   it('leaves out a pull request whose refetch GitHub refused, also one that showed before', async () => {
