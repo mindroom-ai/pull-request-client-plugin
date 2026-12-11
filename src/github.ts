@@ -327,6 +327,7 @@ async function getJson(
 
 // `branchMoved` and `pullRequestOpen` are this module's own refusals to delete a branch: it got
 // commits since its pull request, or its pull request was opened again, so it is left alone.
+// `outcomeUnknown` means GitHub may have taken the write but did not confirm it.
 // `failed` with status 0 is a request GitHub never answered; with another status, an answer
 // that is none of the rest, a server error among them.
 export type GitHubWriteErrorKind =
@@ -336,9 +337,10 @@ export type GitHubWriteErrorKind =
   | 'rateLimited'
   | 'branchMoved'
   | 'pullRequestOpen'
+  | 'outcomeUnknown'
   | 'failed';
 
-/** A write GitHub refused or did not take, with GitHub's own reason in `detail` when it gave one. */
+/** A refusal, failure, or unconfirmed write, with GitHub's reason in `detail` when it gave one. */
 export class GitHubWriteError extends Error {
   constructor(
     readonly kind: GitHubWriteErrorKind,
@@ -369,6 +371,8 @@ function reason(value: unknown, token: GitHubAuth): string | null {
   return typeof token === 'string' && value.includes(token) ? null : value;
 }
 
+type SendOptions = { signal?: AbortSignal; readOnly?: boolean };
+
 /**
  * A write to GitHub's REST API, with GitHub's answer when it sent one. Writes do not go through
  * the read rate limit: a refusal is GitHub's answer to this write, and the reads keep their own.
@@ -378,14 +382,21 @@ async function sendRest(
   path: string,
   body: unknown,
   token: GitHubAuth,
-  signal?: AbortSignal
+  { signal, readOnly }: SendOptions = {}
 ): Promise<unknown> {
   let response: GitHubResponse;
   try {
     response = await githubFetch(token, path, { method, accept: JSON_MEDIA, body, signal });
   } catch (error) {
     if (signal?.aborted) throw error;
-    throw new GitHubWriteError('failed', 0);
+    const kind =
+      !readOnly &&
+      error instanceof MindroomServerError &&
+      'outcomeUnknown' in error &&
+      error.outcomeUnknown === true
+        ? 'outcomeUnknown'
+        : 'failed';
+    throw new GitHubWriteError(kind, 0);
   }
   // A DELETE answers 204 without a body, and a write's success does not depend on its body.
   const answer: unknown = await response.json().catch(() => null);
@@ -401,15 +412,16 @@ async function sendRest(
 
 /**
  * A GraphQL request, for what GitHub offers only there. GraphQL answers a refusal with 200 and
- * an `errors` array, so that is a refusal here too, not a success.
+ * an `errors` array, so that is a refusal here too, not a success. Reads also use POST, but a
+ * lost read response is an ordinary failure, since no write was attempted.
  */
 async function graphql(
   query: string,
   variables: Json,
   token: GitHubAuth,
-  signal?: AbortSignal
+  options?: SendOptions
 ): Promise<Json | null> {
-  const answer = record(await sendRest('POST', '/graphql', { query, variables }, token, signal));
+  const answer = record(await sendRest('POST', '/graphql', { query, variables }, token, options));
   if (!answer) throw new GitHubWriteError('failed', 200);
   const [error] = list(answer.errors);
   if (error) {
@@ -1061,7 +1073,7 @@ export async function fetchRepository(
   token: GitHubAuth,
   signal?: AbortSignal
 ): Promise<Repository> {
-  const data = await graphql(REPOSITORY_QUERY, { owner, repo }, token, signal);
+  const data = await graphql(REPOSITORY_QUERY, { owner, repo }, token, { signal, readOnly: true });
   const raw = record(data?.repository);
   if (!raw) throw new GitHubWriteError('failed', 200);
   const allowed: [MergeMethod, unknown][] = [
@@ -1163,7 +1175,7 @@ export async function fetchHeadBranch(
 ): Promise<HeadBranch> {
   const { owner, repo, number } = ref;
   const variables = { repositoryId: pr.headRepoId, ref: headBranchRef(pr), owner, repo, number };
-  const data = await graphql(HEAD_BRANCH_QUERY, variables, token, signal);
+  const data = await graphql(HEAD_BRANCH_QUERY, variables, token, { signal, readOnly: true });
   const repository = record(data?.node);
   const state = record(record(data?.repository)?.pullRequest)?.state;
   // Without the repository's `ref` the answer says nothing about the branch, not that it is

@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from '../testing/act';
+import { MindroomServerError } from '@mindroom/client-sdk/server';
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PullRequest, PullRequestRef } from '../github';
 import plugin from '../index';
-import { usePullRequest } from '../queries';
+import { pullRequestKey, usePullRequest } from '../queries';
+import { githubServer } from '../testing/mindroomServer';
+import { GitHubServerContext } from '../token';
 import { useHeaderActions } from './HeaderActions';
 import {
   resetPullRequestActions,
@@ -308,6 +311,69 @@ describe('HeaderActions', () => {
     await click(row(view, 'Close pull request'));
     await click(row(view, 'Confirm close?'));
     await waitUntil(() => expect(view.getByRole('status').textContent).toBe(line));
+  });
+
+  it.each([
+    ['succeeds', ['GET', 'PATCH', 'GET']],
+    ['fails', ['GET', 'PATCH', 'GET', 'GET', 'GET']],
+    ['is paused offline', ['GET', 'PATCH']],
+  ] as const)('warns of an unconfirmed write when refresh %s', async (refresh, requests) => {
+    localStorage.clear();
+    client.setQueryDefaults(pullRequestKey(ref), { retryDelay: 0 });
+    const paused = refresh === 'is paused offline';
+    let state = 'open';
+    const { server, githubRequests } = githubServer(async (url, init) => {
+      if (url !== PULL) return fetchMock(url, init);
+      if (init?.method === 'PATCH') {
+        state = 'closed';
+        if (paused) onlineManager.setOnline(false);
+        throw Object.assign(new MindroomServerError('No answer', 0), { outcomeUnknown: true });
+      }
+      if (refresh === 'fails' && state === 'closed') {
+        return respond({ message: 'Server Error' }, 502);
+      }
+      return respond({ title: 'T', state, mergeable: true, node_id: 'PR_kw7' });
+    });
+    const WithQuery = () => {
+      const { data } = usePullRequest(ref);
+      return data ? <Harness pullRequest={data} /> : null;
+    };
+    const view = await renderPluginComponent(
+      <QueryClientProvider client={client}>
+        <GitHubServerContext.Provider value={{ server, pending: false }}>
+          <WithQuery />
+        </GitHubServerContext.Provider>
+      </QueryClientProvider>,
+      { id: 'pull-requests', plugin }
+    );
+    try {
+      await waitUntil(() => expect(view.getByRole('button', { name: 'Squash and merge' })));
+      await openMenu(view);
+      await click(row(view, 'Close pull request'));
+      await click(row(view, 'Confirm close?'));
+      await waitUntil(() => {
+        const status = view.getByRole('status');
+        expect(status.querySelector('strong')?.textContent).toBe('Action not confirmed');
+        expect(status.textContent).toBe(
+          'Action not confirmed GitHub did not confirm this action. Refresh or check GitHub before retrying.'
+        );
+      });
+      await openMenu(view);
+      expect(
+        row(view, refresh === 'succeeds' ? 'Reopen pull request' : 'Close pull request')
+      ).toBeTruthy();
+      expect(
+        githubRequests()
+          .filter(({ path }) => path === '/repos/o/r/pulls/7')
+          .map(({ method }) => method)
+      ).toEqual(requests);
+    } finally {
+      view.unmount();
+      if (paused) {
+        client.clear();
+        onlineManager.setOnline(true);
+      }
+    }
   });
 
   it('keeps its status region in place, so that what it says next is announced', async () => {
