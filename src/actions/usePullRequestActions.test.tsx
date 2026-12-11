@@ -639,6 +639,21 @@ describe('usePullRequestActions', () => {
     expect(shown?.state).toBe('open');
   });
 
+  it('does not mark an ordinary write failure unread when the refresh fails', async () => {
+    await showPanel();
+    writeAnswer = async () => respond({ message: 'Server Error' }, 502);
+    pullAnswer = async () => respond({ message: 'Server Error' }, 502);
+    act(() => actions.perform('close'));
+    await waitUntil(() =>
+      expect(actions.result).toEqual({
+        action: 'close',
+        outcome: 'failed',
+        error: new GitHubWriteError('failed', 502, 'Server Error'),
+      })
+    );
+    expect(shown?.state).toBe('open');
+  });
+
   it('does not take a failed read of before, without a token, for the read after the write', async () => {
     // As a private pull request looked at before the token was saved.
     await client

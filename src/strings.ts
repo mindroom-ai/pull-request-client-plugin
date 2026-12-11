@@ -252,6 +252,7 @@ export const en = {
       'update-branch': 'Branch update requested',
       'update-branch-rebase': 'Branch rebase requested',
     },
+    unconfirmed: 'Action not confirmed',
     failed: {
       merge: 'Could not merge this pull request',
       'enable-auto-merge': 'Could not turn on auto-merge',
@@ -283,7 +284,9 @@ export const en = {
       branchMoved: 'The branch has new commits since this pull request, so it was not deleted.',
       pullRequestOpen: 'This pull request is open again, so its branch was not deleted.',
       outcomeUnknown:
-        'GitHub did not confirm this action; check the refreshed state before retrying.',
+        'GitHub did not confirm this action. Check the refreshed state before retrying.',
+      outcomeUnknownUnread:
+        'GitHub did not confirm this action, and the pull request could not be refreshed. Refresh or check GitHub before retrying.',
       failed: 'Could not reach GitHub.',
     },
     dismiss: 'Dismiss',

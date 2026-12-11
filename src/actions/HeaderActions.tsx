@@ -603,6 +603,8 @@ function ResultLine({
       text = <span>{t(`actions.${shown.outcome}.${shown.action}`)}</span>;
     } else {
       const { kind, status, detail } = shown.error;
+      const title =
+        kind === 'outcomeUnknown' ? t('actions.unconfirmed') : t(`actions.failed.${shown.action}`);
       // A refusal is GitHub's reason alone. Any other failure has a hint first, then GitHub's
       // reason when it gave one: an organization that has not allowed the token reads as that
       // and not only as missing access, and a limit or a server error says which. A failure
@@ -621,14 +623,14 @@ function ResultLine({
                     ? connection === 'token'
                       ? 'actions.hint.badServerToken'
                       : 'actions.hint.badConnection'
-                    : `actions.hint.${kind}`
+                    : kind === 'outcomeUnknown' && shown.unread
+                      ? 'actions.hint.outcomeUnknownUnread'
+                      : `actions.hint.${kind}`
             );
       const why = [hint, kind === 'badToken' ? null : detail].filter(Boolean).join(' ');
       text = (
         <span>
-          <strong className="mrpr-action-result-title">
-            {t(`actions.failed.${shown.action}`)}
-          </strong>
+          <strong className="mrpr-action-result-title">{title}</strong>
           {why ? ` ${why}` : null}
         </span>
       );

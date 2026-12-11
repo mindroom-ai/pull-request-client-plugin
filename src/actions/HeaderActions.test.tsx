@@ -6,7 +6,7 @@ import { renderPluginComponent } from '@mindroom/client-sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PullRequest, PullRequestRef } from '../github';
 import plugin from '../index';
-import { usePullRequest } from '../queries';
+import { pullRequestKey, usePullRequest } from '../queries';
 import { githubServer } from '../testing/mindroomServer';
 import { GitHubServerContext } from '../token';
 import { useHeaderActions } from './HeaderActions';
@@ -313,8 +313,16 @@ describe('HeaderActions', () => {
     await waitUntil(() => expect(view.getByRole('status').textContent).toBe(line));
   });
 
-  it('refreshes the pull request and warns before retrying an unconfirmed write', async () => {
+  it.each([
+    ['succeeds', 'GitHub did not confirm this action. Check the refreshed state before retrying.'],
+    [
+      'fails',
+      'GitHub did not confirm this action, and the pull request could not be refreshed. Refresh or check GitHub before retrying.',
+    ],
+  ] as const)('warns about an unconfirmed write when the refresh %s', async (refresh, hint) => {
     localStorage.clear();
+    client.setQueryDefaults(pullRequestKey(ref), { retryDelay: 0 });
+    const unread = refresh === 'fails';
     let state = 'open';
     const { server, githubRequests } = githubServer(async (url, init) => {
       if (url !== PULL) return fetchMock(url, init);
@@ -322,6 +330,7 @@ describe('HeaderActions', () => {
         state = 'closed';
         throw new MindroomServerError('No answer', 0, undefined, { outcomeUnknown: true });
       }
+      if (unread && state === 'closed') return respond({ message: 'Server Error' }, 502);
       return respond({ title: 'T', state, mergeable: true, node_id: 'PR_kw7' });
     });
     const WithQuery = () => {
@@ -340,16 +349,19 @@ describe('HeaderActions', () => {
     await openMenu(view);
     await click(row(view, 'Close pull request'));
     await click(row(view, 'Confirm close?'));
-    await waitUntil(() =>
-      expect(view.getByRole('status').textContent).toBe(
-        'Could not close this pull request GitHub did not confirm this action; check the refreshed state before retrying.'
-      )
-    );
+    await waitUntil(() => {
+      const status = view.getByRole('status');
+      expect(status.querySelector('strong')?.textContent).toBe('Action not confirmed');
+      expect(status.textContent).toBe(`Action not confirmed ${hint}`);
+    });
+    await openMenu(view);
+    expect(row(view, unread ? 'Close pull request' : 'Reopen pull request')).toBeTruthy();
     expect(
       githubRequests()
         .filter(({ path }) => path === '/repos/o/r/pulls/7')
         .map(({ method }) => method)
-    ).toEqual(['GET', 'PATCH', 'GET']);
+    ).toEqual(unread ? ['GET', 'PATCH', 'GET', 'GET', 'GET'] : ['GET', 'PATCH', 'GET']);
+    view.unmount();
   });
 
   it('keeps its status region in place, so that what it says next is announced', async () => {
