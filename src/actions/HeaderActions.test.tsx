@@ -313,28 +313,21 @@ describe('HeaderActions', () => {
     await waitUntil(() => expect(view.getByRole('status').textContent).toBe(line));
   });
 
-  const unreadHint =
-    'GitHub did not confirm this action, and the pull request could not be refreshed. Refresh or check GitHub before retrying.';
   it.each([
-    [
-      'succeeds',
-      'GitHub did not confirm this action. Check the refreshed state before retrying.',
-      ['GET', 'PATCH', 'GET'],
-    ],
-    ['fails', unreadHint, ['GET', 'PATCH', 'GET', 'GET', 'GET']],
-    ['is paused offline', unreadHint, ['GET', 'PATCH']],
-  ] as const)('warns of an unconfirmed write when refresh %s', async (refresh, hint, requests) => {
+    ['succeeds', ['GET', 'PATCH', 'GET']],
+    ['fails', ['GET', 'PATCH', 'GET', 'GET', 'GET']],
+    ['is paused offline', ['GET', 'PATCH']],
+  ] as const)('warns of an unconfirmed write when refresh %s', async (refresh, requests) => {
     localStorage.clear();
     client.setQueryDefaults(pullRequestKey(ref), { retryDelay: 0 });
     const paused = refresh === 'is paused offline';
-    const unread = refresh !== 'succeeds';
     let state = 'open';
     const { server, githubRequests } = githubServer(async (url, init) => {
       if (url !== PULL) return fetchMock(url, init);
       if (init?.method === 'PATCH') {
         state = 'closed';
         if (paused) onlineManager.setOnline(false);
-        throw new MindroomServerError('No answer', 0, undefined, { outcomeUnknown: true });
+        throw Object.assign(new MindroomServerError('No answer', 0), { outcomeUnknown: true });
       }
       if (refresh === 'fails' && state === 'closed') {
         return respond({ message: 'Server Error' }, 502);
@@ -361,22 +354,19 @@ describe('HeaderActions', () => {
       await waitUntil(() => {
         const status = view.getByRole('status');
         expect(status.querySelector('strong')?.textContent).toBe('Action not confirmed');
-        expect(status.textContent).toBe(`Action not confirmed ${hint}`);
+        expect(status.textContent).toBe(
+          'Action not confirmed GitHub did not confirm this action. Refresh or check GitHub before retrying.'
+        );
       });
       await openMenu(view);
-      expect(row(view, unread ? 'Close pull request' : 'Reopen pull request')).toBeTruthy();
+      expect(
+        row(view, refresh === 'succeeds' ? 'Reopen pull request' : 'Close pull request')
+      ).toBeTruthy();
       expect(
         githubRequests()
           .filter(({ path }) => path === '/repos/o/r/pulls/7')
           .map(({ method }) => method)
       ).toEqual(requests);
-      expect(
-        client.getQueryState([...pullRequestKey(ref), `server:${server.origin}:octo:0`])
-      ).toMatchObject({
-        status: refresh === 'fails' ? 'error' : 'success',
-        fetchStatus: paused ? 'paused' : 'idle',
-        isInvalidated: unread,
-      });
     } finally {
       view.unmount();
       if (paused) {

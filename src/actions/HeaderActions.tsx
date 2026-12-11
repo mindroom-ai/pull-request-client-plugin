@@ -623,9 +623,7 @@ function ResultLine({
                     ? connection === 'token'
                       ? 'actions.hint.badServerToken'
                       : 'actions.hint.badConnection'
-                    : kind === 'outcomeUnknown' && shown.unread
-                      ? 'actions.hint.outcomeUnknownUnread'
-                      : `actions.hint.${kind}`
+                    : `actions.hint.${kind}`
             );
       const why = [hint, kind === 'badToken' ? null : detail].filter(Boolean).join(' ');
       text = (

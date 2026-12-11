@@ -25,11 +25,11 @@ import { useGitHubAccess } from '../token';
 import { resolveMergeMethod, showsOutcome } from './actions.logic';
 
 // `requested`: GitHub took an update of the branch, but answered before it had made it.
-// `unread`: GitHub took the action or could not confirm it, and the pull request could not be
-// read again after it, so the one on screen is from before.
+// `unread`: GitHub took the action, but the pull request could not be read again after it, so
+// the one on screen is from before.
 export type ActionResult =
   | { action: PullRequestAction; outcome: ActionOutcome; unread?: true }
-  | { action: PullRequestAction; outcome: 'failed'; error: GitHubWriteError; unread?: true };
+  | { action: PullRequestAction; outcome: 'failed'; error: GitHubWriteError };
 
 // What runs on each pull request and what came of its last action, across every panel and
 // every mount of one: a second click, or a second control, while one runs sends nothing, and a
@@ -165,9 +165,7 @@ export function usePullRequestActions(
         }
         // The outcome stays with its own pull request, to show when that one is shown again.
         const outcome =
-          !read && (result.outcome !== 'failed' || result.error.kind === 'outcomeUnknown')
-            ? { ...result, unread: true as const }
-            : result;
+          !read && result.outcome !== 'failed' ? { ...result, unread: true as const } : result;
         setEntry(key, { pending: null, result: outcome });
         if (read && result.outcome === 'done' && REVERSIBLE_STATE_ACTIONS.has(result.action)) {
           const data = queryClient.getQueryCache().find<PullRequest>({

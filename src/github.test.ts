@@ -1774,11 +1774,11 @@ describe('through MindRoom', () => {
     expect(await runPullRequestAction(writeRef, writePull, 'close', 'squash', via)).toBe('done');
   });
 
+  const unconfirmed = () =>
+    Object.assign(new MindroomServerError('No answer', 0), { outcomeUnknown: true });
+
   it.each([
-    [
-      new MindroomServerError('No answer', 0, undefined, { outcomeUnknown: true }),
-      'outcomeUnknown',
-    ],
+    [unconfirmed(), 'outcomeUnknown'],
     [new MindroomServerError('No answer', 0), 'failed'],
     [new Error('Failed to fetch'), 'failed'],
   ] as const)('reports %s on REST and GraphQL writes as %s', async (error, kind) => {
@@ -1794,7 +1794,7 @@ describe('through MindRoom', () => {
 
   it('treats a lost GraphQL read response as an ordinary failure', async () => {
     const via = viaServer(() => {
-      throw new MindroomServerError('No answer', 0, undefined, { outcomeUnknown: true });
+      throw unconfirmed();
     });
     const failed = new GitHubWriteError('failed', 0);
     await expect(fetchRepository('o', 'r', via)).rejects.toEqual(failed);

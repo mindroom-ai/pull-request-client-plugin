@@ -390,7 +390,10 @@ async function sendRest(
   } catch (error) {
     if (signal?.aborted) throw error;
     const kind =
-      !readOnly && error instanceof MindroomServerError && error.outcomeUnknown === true
+      !readOnly &&
+      error instanceof MindroomServerError &&
+      'outcomeUnknown' in error &&
+      error.outcomeUnknown === true
         ? 'outcomeUnknown'
         : 'failed';
     throw new GitHubWriteError(kind, 0);
