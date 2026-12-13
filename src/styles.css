@@ -640,7 +640,7 @@
   box-sizing: border-box;
   inline-size: 0.9375rem;
   block-size: 0.9375rem;
-  border: 1px solid color-mix(in srgb, var(--pr-fg) 42%, transparent);
+  border: 1px solid color-mix(in srgb, var(--pr-fg) 65%, transparent);
   border-radius: 0.25rem;
   background: color-mix(in srgb, var(--pr-surface) 66%, transparent);
 }
@@ -650,7 +650,7 @@
   stroke-width: 2.5;
 }
 [aria-checked='false']:hover > :is(.mrpr-checkbox-indicator, .mrpr-radio-indicator) {
-  border-color: color-mix(in srgb, var(--pr-fg) 62%, transparent);
+  border-color: color-mix(in srgb, var(--pr-fg) 80%, transparent);
 }
 [aria-checked='mixed'] > .mrpr-checkbox-indicator,
 [aria-checked='true'] > .mrpr-checkbox-indicator {
