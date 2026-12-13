@@ -64,7 +64,7 @@ Pair this client plugin with MindRoom's backend plugins to populate thread cards
 
 ### Custom builds & Docker
 
-To build MindRoom Chat with a local checkout of this plugin, install dependencies here once (`.npmrc` sets `legacy-peer-deps` so `@pierre/*` shares the client's React) and pass its absolute path via `MINDROOM_CLIENT_PLUGINS` (see [`docs/client-plugins.md`](https://github.com/mindroom-ai/mindroom-chat/blob/main/docs/client-plugins.md)). Requires MindRoom Chat client SDK `75` or later:
+To build MindRoom Chat with a local checkout of this plugin, install dependencies here once (`.npmrc` sets `legacy-peer-deps` so `@pierre/*` shares the client's React) and pass its absolute path via `MINDROOM_CLIENT_PLUGINS` (see [`docs/client-plugins.md`](https://github.com/mindroom-ai/mindroom-chat/blob/main/docs/client-plugins.md)). Requires MindRoom Chat client SDK `83` or later:
 
 ```bash
 git clone https://github.com/mindroom-ai/pull-request-client-plugin.git

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import FocusTrap from 'focus-trap-react';
 import { IconButton, type RectCords } from 'folds';
-import { MessageSquare } from 'lucide-react';
+import { MessageSquare, Search } from 'lucide-react';
 import { usePanelFrame, usePluginTranslation, useRoomSidePanel } from '@mindroom/client-sdk/core';
 import { useRoomNavigate, useShownThread, useThreadTitle } from '@mindroom/client-sdk/room';
-import { IconTooltip, Menu, PopOut, useScreenSize } from '@mindroom/client-sdk/ui';
+import { IconTooltip, Menu, PopOut, TextField, useScreenSize } from '@mindroom/client-sdk/ui';
 import { pluginRootStyle } from './theme';
 import type { PullRequestLinkedThread } from './threadPullRequests';
 
@@ -128,14 +128,17 @@ function LinkedThreadList({ threads, chips, menu, ...options }: LinkedThreadsPro
   return (
     <div className={`mrpr-linked${chips ? ' mrpr-linked-chips' : ''}`}>
       {threads.length > 6 && (
-        <input
-          type="search"
-          className="mrpr-menu-filter"
-          aria-label={placeholder}
-          placeholder={placeholder}
-          value={search}
-          onChange={(event) => setSearch(event.currentTarget.value)}
-        />
+        <div className="mrpr-compact-search">
+          <TextField
+            type="search"
+            ariaLabel={placeholder}
+            placeholder={placeholder}
+            before={<Search size={14} aria-hidden />}
+            clear={search ? { label: t('clearSearch'), onClear: () => setSearch('') } : undefined}
+            value={search}
+            onChange={(event) => setSearch(event.currentTarget.value)}
+          />
+        </div>
       )}
       <div className="mrpr-linked-scroll">
         {groups(active)}
@@ -243,8 +246,9 @@ export function PanelLinkedThreadsButton({ threads }: Pick<LinkedThreadsProps, '
     }
   }, [anchor]);
   const count = threads.length;
-  if (!anchor && count === 1)
-    return <SingleThreadButton entry={threads[0]} buttonRef={buttonRef} />;
+  const [onlyThread] = threads;
+  if (!anchor && count === 1 && onlyThread)
+    return <SingleThreadButton entry={onlyThread} buttonRef={buttonRef} />;
   if (!anchor && count === 0)
     return (
       <ThreadButton

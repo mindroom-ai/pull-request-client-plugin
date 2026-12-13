@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePluginTranslation, useRoomSidePanel } from '@mindroom/client-sdk/core';
-import { Folder, GitBranch, GitPullRequestArrow } from 'lucide-react';
+import { TextField } from '@mindroom/client-sdk/ui';
+import { Folder, GitBranch, GitPullRequestArrow, Search } from 'lucide-react';
 import { pullRequestUrl, samePullRequest, type PullRequest, type PullRequestRef } from './github';
 import { middleTruncate } from './middleTruncate';
 import {
@@ -94,9 +95,9 @@ export function orderPullRequests<T>(
   };
   const time = (index: number) => Date.parse(answers[index]?.updatedAt ?? '') || 0;
   return refs
-    .map((_ref, index) => index)
-    .sort((a, b) => rank(a) - rank(b) || time(b) - time(a))
-    .map((index) => refs[index] as T);
+    .map((ref, index) => ({ ref, index }))
+    .sort((a, b) => rank(a.index) - rank(b.index) || time(b.index) - time(a.index))
+    .map(({ ref }) => ref);
 }
 
 /**
@@ -216,14 +217,17 @@ export function ThreadPullRequestMenuRows({
   return (
     <div className="mrpr-root mrpr-details" style={pluginRootStyle()}>
       {scaled && (
-        <input
-          type="search"
-          className="mrpr-menu-filter"
-          aria-label={placeholder}
-          placeholder={placeholder}
-          value={search}
-          onChange={(event) => setSearch(event.currentTarget.value)}
-        />
+        <div className="mrpr-compact-search">
+          <TextField
+            type="search"
+            ariaLabel={placeholder}
+            placeholder={placeholder}
+            before={<Search size={14} aria-hidden />}
+            clear={search ? { label: t('clearSearch'), onClear: () => setSearch('') } : undefined}
+            value={search}
+            onChange={(event) => setSearch(event.currentTarget.value)}
+          />
+        </div>
       )}
       <div className="mrpr-thread-menu-rows">
         {rows(others)}

@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { CircleDashed } from 'lucide-react';
+import { CircleDashed, Search } from 'lucide-react';
 import {
   pluginRoutePath,
   usePluginTranslation,
@@ -8,7 +8,7 @@ import {
 } from '@mindroom/client-sdk/core';
 import { useMatrixClient } from '@mindroom/client-sdk/matrix';
 import { useThreadStatuses } from '@mindroom/client-sdk/room';
-import { useScreenSize } from '@mindroom/client-sdk/ui';
+import { TextField, useScreenSize } from '@mindroom/client-sdk/ui';
 import { parsePullRequestUrl, type PullRequest, type PullRequestRef } from './github';
 import { LinkedSessions } from './LinkedSessions';
 import { PullRequestDiffStat, RelativeTime, resolvePullRequestState } from './presentation';
@@ -245,6 +245,13 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
   const showList = !mobile || !route;
   useLayoutEffect(() => {
     pendingScroll.current = showList ? pullRequestsPageScroll.get(client) : undefined;
+    const list = master.current;
+    if (!list) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (SCROLL_KEYS.has(event.key)) pendingScroll.current = undefined;
+    };
+    list.addEventListener('keydown', onKeyDown);
+    return () => list.removeEventListener('keydown', onKeyDown);
   }, [client, showList]);
   useLayoutEffect(() => {
     const list = master.current;
@@ -274,10 +281,10 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
   };
   const showOwner = new Set(groups.map(({ pullRequest }) => pullRequest.owner)).size > 1;
   const hasClosed = rows.some(({ pr }) => pr && resolvePullRequestState(pr).key === 'closed');
-  const backToList = () =>
-    (location.state as { fromList?: boolean } | null)?.fromList === true
-      ? navigate(-1)
-      : navigate(pathFor(), { replace: true });
+  const backToList = () => {
+    if ((location.state as { fromList?: boolean } | null)?.fromList === true) void navigate(-1);
+    else void navigate(pathFor(), { replace: true });
+  };
 
   return (
     <div
@@ -292,9 +299,6 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
           onWheel={cancelScrollRestore}
           onTouchStart={cancelScrollRestore}
           onPointerDown={cancelScrollRestore}
-          onKeyDown={(event) => {
-            if (SCROLL_KEYS.has(event.key)) cancelScrollRestore();
-          }}
           onScroll={(event) => {
             if (pendingScroll.current !== undefined) return;
             pullRequestsPageScroll.set(client, event.currentTarget.scrollTop);
@@ -322,12 +326,15 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
                 </span>
               </span>
             </div>
-            <input
+            <TextField
               ref={searchInput}
-              className="mrpr-input"
               type="search"
-              aria-label={t('prPage.search')}
+              ariaLabel={t('prPage.search')}
               placeholder={t('prPage.search')}
+              before={<Search size={14} aria-hidden />}
+              clear={
+                search ? { label: t('clearSearch'), onClear: () => updateSearch('') } : undefined
+              }
               value={search}
               onChange={(event) => updateSearch(event.currentTarget.value)}
             />

@@ -1,11 +1,15 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
-import { FocusTrap } from 'focus-trap-react';
-import { Overlay, OverlayBackdrop, OverlayCenter } from 'folds';
-import { X } from 'lucide-react';
 import { usePluginTranslation } from '@mindroom/client-sdk/core';
 import { useMatrixClient } from '@mindroom/client-sdk/matrix';
 import { useThreadStatuses } from '@mindroom/client-sdk/room';
-import { Dialog } from '@mindroom/client-sdk/ui';
+import {
+  Button,
+  FormSheet,
+  Select,
+  SheetActions,
+  TextAreaField,
+  useScreenSize,
+} from '@mindroom/client-sdk/ui';
 import { EventStatus, EventType, type MatrixClient, type Room } from 'matrix-js-sdk';
 import { pullRequestUrl, type PullRequestRef } from './github';
 import {
@@ -62,18 +66,19 @@ function roomOptionNames(
   rooms: readonly Room[],
   withAddress: (name: string, address: string) => string
 ) {
-  const names = rooms.map((room) => room.name || room.roomId);
-  const repeatedNames = duplicates(names);
-  const labels = names.map((name, i) =>
-    repeatedNames.has(name)
-      ? withAddress(name, rooms[i].getCanonicalAlias() || rooms[i].roomId)
-      : name
-  );
-  const repeatedLabels = duplicates(labels);
+  const names = rooms.map((room) => ({ room, name: room.name || room.roomId }));
+  const repeatedNames = duplicates(names.map(({ name }) => name));
+  const labels = names.map(({ room, name }) => ({
+    roomId: room.roomId,
+    label: repeatedNames.has(name)
+      ? withAddress(name, room.getCanonicalAlias() || room.roomId)
+      : name,
+  }));
+  const repeatedLabels = duplicates(labels.map(({ label }) => label));
   return new Map(
-    rooms.map(({ roomId }, i) => [
+    labels.map(({ roomId, label }) => [
       roomId,
-      repeatedLabels.has(labels[i]) ? withAddress(labels[i], roomId) : labels[i],
+      repeatedLabels.has(label) ? withAddress(label, roomId) : label,
     ])
   );
 }
@@ -130,12 +135,21 @@ export function NewSessionDialog({
   const [prompt, setPrompt] = useState('');
   const [submission, setSubmission] = useState<'idle' | 'sending' | 'failed'>('idle');
   const sending = submission === 'sending';
-  const pending = useRef(false); // FocusTrap keeps the callbacks passed when it mounts.
+  const pending = useRef(false);
   const selectedRoom = rooms.find((room) => room.roomId === selected);
-  const heading = useId();
-  const dialog = useRef<HTMLDivElement>(null);
+  const formId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
-  const close = useRef<HTMLButtonElement>(null);
+  const screenSize = useScreenSize();
+  // Match FormSheet's mount-time choice so resizing can't move the actions or steal focus.
+  const [phone] = useState(screenSize === 'Mobile');
+  // Let the kit focus the close button (or the sheet on phones, without opening the keyboard).
+  const [focusPrompt] = useState(!phone && rooms.length > 0);
+  useEffect(() => {
+    if (!focusPrompt) return undefined;
+    // Wait for the modal to capture the launcher before putting focus on the prompt.
+    const frame = requestAnimationFrame(() => field.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [focusPrompt]);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -146,12 +160,6 @@ export function NewSessionDialog({
   useEffect(() => {
     if (submission === 'failed') field.current?.focus();
   }, [submission]);
-
-  const dismiss = () => {
-    if (pending.current) return false;
-    onClose();
-    return true;
-  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -191,111 +199,98 @@ export function NewSessionDialog({
     if (eventId) openSession(roomId, eventId);
   };
 
+  const sessionTitle = t('newSession.title', pullRequest);
+  const roomLabel = t('newSession.room');
+  const actions = (
+    <SheetActions>
+      <Button tone="neutral" disabled={sending} onClick={onClose}>
+        {t('newSession.cancel')}
+      </Button>
+      <Button
+        type="submit"
+        form={formId}
+        tone="primary"
+        disabled={sending || !selectedRoom || !prompt.trim()}
+      >
+        {t(sending ? 'newSession.sending' : 'newSession.start')}
+      </Button>
+    </SheetActions>
+  );
   return (
-    <Overlay open backdrop={<OverlayBackdrop />}>
-      <OverlayCenter>
-        <FocusTrap
-          focusTrapOptions={{
-            initialFocus: () => (rooms.length ? field.current! : close.current!),
-            fallbackFocus: () => dialog.current!,
-            escapeDeactivates: dismiss,
-            clickOutsideDeactivates: dismiss,
+    <FormSheet
+      placement="modal"
+      title={sessionTitle}
+      headerContent={<h2 className="mrpr-session-title">{sessionTitle}</h2>}
+      closeLabel={t('newSession.close')}
+      onClose={onClose}
+      busy={sending}
+      footer={phone ? undefined : actions}
+    >
+      <form
+        id={formId}
+        className="mrpr-root mrpr-session-form"
+        style={pluginRootStyle()}
+        onSubmit={(event) => void submit(event)}
+      >
+        {title && <p className="mrpr-status">{title}</p>}
+        <div className="mrpr-session-room">
+          {/* eslint-disable-next-line jsx-a11y/label-has-associated-control -- Select renders a native button inside this label. */}
+          <label className="mrpr-session-room">
+            <span className="mrpr-session-room-label">{roomLabel}</span>
+            <Select
+              ariaLabel={roomLabel}
+              value={selectedRoom?.roomId}
+              onChange={setSelected}
+              placeholder={t('newSession.chooseRoom')}
+              disabled={sending || !rooms.length}
+              searchable={rooms.length > 6}
+              options={rooms.map(({ roomId, name }) => {
+                const label = names.get(roomId) ?? name;
+                return {
+                  value: roomId,
+                  label: priorities.has(roomId)
+                    ? t('newSession.linkedRoom', { name: label })
+                    : label,
+                };
+              })}
+            />
+          </label>
+          {selected && !selectedRoom && (
+            <p className="mrpr-status" role="alert">
+              {t('newSession.roomUnavailable')}
+            </p>
+          )}
+          {!rooms.length && <p className="mrpr-status">{t('newSession.noRooms')}</p>}
+        </div>
+        <TextAreaField
+          ref={field}
+          label={t('newSession.prompt')}
+          value={prompt}
+          rows={4}
+          disabled={sending || (!rooms.length && !selected)}
+          onChange={(event) => setPrompt(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (
+              event.key === 'Enter' &&
+              (event.metaKey || event.ctrlKey) &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
           }}
-        >
-          <Dialog
-            ref={dialog}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={heading}
-            tabIndex={-1}
-            className="mrpr-root mrpr-dialog mrpr-session-dialog"
-            style={pluginRootStyle()}
-          >
-            <header className="mrpr-pr-line">
-              <h2 id={heading} className="mrpr-dialog-title">
-                {t('newSession.title', pullRequest)}
-              </h2>
-              <button
-                ref={close}
-                type="button"
-                className="mrpr-button"
-                disabled={sending}
-                aria-label={t('newSession.close')}
-                onClick={onClose}
-              >
-                <X className="mrpr-button-icon" aria-hidden />
-              </button>
-            </header>
-            {title && <p className="mrpr-status">{title}</p>}
-            <form onSubmit={(event) => void submit(event)}>
-              <label>
-                {t('newSession.room')}
-                <select
-                  className="mrpr-input"
-                  value={selectedRoom?.roomId ?? ''}
-                  disabled={sending || !rooms.length}
-                  onChange={(event) => setSelected(event.currentTarget.value)}
-                >
-                  {!selectedRoom && (
-                    <option value="" disabled>
-                      {t('newSession.chooseRoom')}
-                    </option>
-                  )}
-                  {rooms.map(({ roomId, name }) => (
-                    <option key={roomId} value={roomId}>
-                      {priorities.has(roomId)
-                        ? t('newSession.linkedRoom', { name: names.get(roomId) ?? name })
-                        : (names.get(roomId) ?? name)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {selected && !selectedRoom && (
-                <p className="mrpr-status" role="alert">
-                  {t('newSession.roomUnavailable')}
-                </p>
-              )}
-              {!rooms.length && <p className="mrpr-status">{t('newSession.noRooms')}</p>}
-              <label>
-                {t('newSession.prompt')}
-                <textarea
-                  ref={field}
-                  className="mrpr-input"
-                  value={prompt}
-                  rows={4}
-                  disabled={sending || (!rooms.length && !selected)}
-                  onChange={(event) => setPrompt(event.currentTarget.value)}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key === 'Enter' &&
-                      (event.metaKey || event.ctrlKey) &&
-                      !event.nativeEvent.isComposing
-                    ) {
-                      event.preventDefault();
-                      event.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                />
-              </label>
-              {submission === 'failed' && (
-                <p className="mrpr-status" role="alert">
-                  {t('newSession.failed')}
-                </p>
-              )}
-              {selectedRoom && !canLink(selectedRoom, client.getSafeUserId()) && (
-                <p className="mrpr-status">{t('newSession.messageLinkOnly')}</p>
-              )}
-              <button
-                className="mrpr-button mrpr-button-primary"
-                type="submit"
-                disabled={sending || !selectedRoom || !prompt.trim()}
-              >
-                {t(sending ? 'newSession.sending' : 'newSession.start')}
-              </button>
-            </form>
-          </Dialog>
-        </FocusTrap>
-      </OverlayCenter>
-    </Overlay>
+        />
+        {submission === 'failed' && (
+          <p className="mrpr-status" role="alert">
+            {t('newSession.failed')}
+          </p>
+        )}
+        {selectedRoom && !canLink(selectedRoom, client.getSafeUserId()) && (
+          <p className="mrpr-status">{t('newSession.messageLinkOnly')}</p>
+        )}
+        {/* On phones the actions scroll with the fields, above the on-screen keyboard. */}
+        {phone && <div className="mrpr-session-actions">{actions}</div>}
+      </form>
+    </FormSheet>
   );
 }

@@ -238,6 +238,7 @@ vi.mock('@pierre/trees/react', async () => {
                 <button
                   type="button"
                   role="treeitem"
+                  aria-selected={false}
                   tabIndex={focusedPath === path || (focusedPath === null && index === 0) ? 0 : -1}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') {
@@ -460,12 +461,12 @@ const viewedBox = (tab: TabView, path: string) => {
     [...tab.container.querySelectorAll('.mrpr-no-diff')].find((row) =>
       row.textContent?.startsWith(path)
     );
-  const box = holder?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  const box = holder?.querySelector<HTMLButtonElement>('[role="checkbox"]');
   if (!box) throw new Error(`No viewed checkbox for ${path}`);
   return box;
 };
 const viewedPaths = (tab: TabView, paths: string[]) =>
-  paths.filter((path) => viewedBox(tab, path).checked);
+  paths.filter((path) => viewedBox(tab, path).getAttribute('aria-checked') === 'true');
 const foldToggle = (tab: TabView, path: string) => {
   const button = tab
     .getByTestId(`header:${path}`)
@@ -1115,28 +1116,30 @@ describe('CodeTab', () => {
       expect(workerPool.created).toHaveLength(1);
       expect(createObjectURL).toHaveBeenCalledTimes(1);
       expect(createObjectURL.mock.calls[0]?.[0]).toBeInstanceOf(Blob);
-      expect(createObjectURL.mock.calls[0]?.[0].type).toBe('text/javascript;charset=utf-8');
-      expect(workerPool.created[0].url).toBe('blob:diff-worker-1');
-      expect(workerPool.created[0].terminate).not.toHaveBeenCalled();
+      expect(createObjectURL.mock.calls[0]?.[0]?.type).toBe('text/javascript;charset=utf-8');
+      const [worker] = workerPool.created;
+      if (!worker) throw new Error('Missing diff worker');
+      expect(worker.url).toBe('blob:diff-worker-1');
+      expect(worker.terminate).not.toHaveBeenCalled();
 
       await act(async () => {
         firstOpen.unmount();
       });
-      expect(workerPool.created[0].terminate).not.toHaveBeenCalled();
+      expect(worker.terminate).not.toHaveBeenCalled();
 
       const secondOpen = await show();
       expect(workerPool.manager).toBe(firstManager);
       expect(workerPool.created).toHaveLength(1);
       expect(createObjectURL).toHaveBeenCalledTimes(1);
-      expect(workerPool.created[0].terminate).not.toHaveBeenCalled();
+      expect(worker.terminate).not.toHaveBeenCalled();
 
       await act(async () => {
         secondOpen.unmount();
       });
-      expect(workerPool.created[0].terminate).not.toHaveBeenCalled();
+      expect(worker.terminate).not.toHaveBeenCalled();
 
       resetDiffWorkerPool();
-      expect(workerPool.created[0].terminate).toHaveBeenCalledTimes(1);
+      expect(worker.terminate).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1153,14 +1156,12 @@ describe('CodeTab', () => {
         await vi.waitFor(() => expect(manager?.isInitialized()).toBe(true), { timeout: 10_000 });
         expect(workerPool.created).toHaveLength(1);
 
+        const [worker] = workerPool.created;
+        if (!worker) throw new Error('Missing diff worker');
         const errorEvent = new Event('error');
-        workerPool.created[0].emitError(errorEvent);
-        expect(consoleError).toHaveBeenCalledWith(
-          'Worker error:',
-          errorEvent,
-          workerPool.created[0]
-        );
-        expect(workerPool.created[0].terminate).toHaveBeenCalledTimes(1);
+        worker.emitError(errorEvent);
+        expect(consoleError).toHaveBeenCalledWith('Worker error:', errorEvent, worker);
+        expect(worker.terminate).toHaveBeenCalledTimes(1);
         expect(manager?.isInitialized()).toBe(false);
         expect(manager?.getStats().managerState).toBe('waiting');
         expect(manager?.isWorkingPool()).toBe(false);
@@ -1177,14 +1178,16 @@ describe('CodeTab', () => {
         expect(manager?.isInitialized()).toBe(true);
         expect(manager?.isWorkingPool()).toBe(true);
         expect(workerPool.created).toHaveLength(2);
-        expect(workerPool.created[1]).not.toBe(workerPool.created[0]);
-        expect(workerPool.created[1].url).toBe('blob:diff-worker-1');
+        const replacement = workerPool.created[1];
+        if (!replacement) throw new Error('Missing replacement diff worker');
+        expect(replacement).not.toBe(worker);
+        expect(replacement.url).toBe('blob:diff-worker-1');
         expect(createObjectURL).toHaveBeenCalledTimes(1);
-        expect(workerPool.created[1].terminate).not.toHaveBeenCalled();
+        expect(replacement.terminate).not.toHaveBeenCalled();
 
         // A terminated worker cannot fire again to disrupt the recovered worker.
-        workerPool.created[0].emitError(new Event('error'));
-        expect(workerPool.created[1].terminate).not.toHaveBeenCalled();
+        worker.emitError(new Event('error'));
+        expect(replacement.terminate).not.toHaveBeenCalled();
         expect(manager?.isWorkingPool()).toBe(true);
 
         await act(async () => {
@@ -1416,6 +1419,7 @@ describe('CodeTab', () => {
       const stackedTree = tab.container.querySelector('.mrpr-code-tree-stacked .mrpr-tree')!;
       stackedTree.appendChild(host);
       const [firstRow, activeRow] = shadow.querySelectorAll<HTMLElement>('[role="treeitem"]');
+      if (!firstRow || !activeRow) throw new Error('Missing file tree fixture rows');
 
       await click(tab.getByRole('button', { name: 'Go to files' }));
       expect(view.scrollTo).toHaveBeenCalledWith({
@@ -1426,7 +1430,7 @@ describe('CodeTab', () => {
       expect(shadow.activeElement).toBe(activeRow);
 
       // Without a tabindex="0" row, falls back to the first [role="treeitem"] rather than [role="tree"].
-      activeRow!.setAttribute('tabindex', '-1');
+      activeRow.setAttribute('tabindex', '-1');
       await click(tab.getByRole('button', { name: 'Go to files' }));
       expect(shadow.activeElement).toBe(firstRow);
     });
@@ -1738,12 +1742,12 @@ describe('CodeTab', () => {
       const tab = await show();
       const before = versionOf('src/app.ts');
       const box = viewedBox(tab, 'src/app.ts');
-      expect(box.checked).toBe(false);
+      expect(box.getAttribute('aria-checked')).toBe('false');
       expect(box.getAttribute('aria-label')).toBe('Viewed');
       expect(itemOf('src/app.ts')?.collapsed).toBe(false);
 
       await click(box);
-      expect(viewedBox(tab, 'src/app.ts').checked).toBe(true);
+      expect(viewedBox(tab, 'src/app.ts').getAttribute('aria-checked')).toBe('true');
       expect(itemOf('src/app.ts')?.collapsed).toBe(true);
       // Pierre's view folds an item it has drawn only once its version changes.
       expect(versionOf('src/app.ts')).not.toBe(before);
@@ -1753,7 +1757,7 @@ describe('CodeTab', () => {
       expect(itemOf('README.md')?.collapsed).toBe(false);
 
       await click(viewedBox(tab, 'src/app.ts'));
-      expect(viewedBox(tab, 'src/app.ts').checked).toBe(false);
+      expect(viewedBox(tab, 'src/app.ts').getAttribute('aria-checked')).toBe('false');
       expect(itemOf('src/app.ts')?.collapsed).toBe(false);
       expect(versionOf('src/app.ts')).toBe(before);
     });
@@ -1770,14 +1774,14 @@ describe('CodeTab', () => {
         ),
       });
       const box = viewedBox(tab, 'src/app.ts');
-      expect(box.checked).toBe(false);
+      expect(box.getAttribute('aria-checked')).toBe('false');
       expect(box.getAttribute('aria-label')).toBe('Changed');
       const changed = tab.getByText('Changed');
       expect(changed.classList.contains('mrpr-tone-warning')).toBe(true);
       expect(tab.getByText('0 / 7 viewed')).toBeTruthy();
 
       await click(box);
-      expect(viewedBox(tab, 'src/app.ts').checked).toBe(true);
+      expect(viewedBox(tab, 'src/app.ts').getAttribute('aria-checked')).toBe('true');
       expect(viewedBox(tab, 'src/app.ts').getAttribute('aria-label')).toBe('Viewed');
       expect(tab.queryByText('Changed')).toBeNull();
     });
@@ -1791,11 +1795,11 @@ describe('CodeTab', () => {
 
       const pushed = await show({ files: withLogo('b10b2') });
       expect(viewedBox(pushed, 'logo.png').getAttribute('aria-label')).toBe('Changed');
-      expect(viewedBox(pushed, 'logo.png').checked).toBe(false);
+      expect(viewedBox(pushed, 'logo.png').getAttribute('aria-checked')).toBe('false');
       pushed.unmount();
 
       const same = await show({ files: withLogo('b10b1') });
-      expect(viewedBox(same, 'logo.png').checked).toBe(true);
+      expect(viewedBox(same, 'logo.png').getAttribute('aria-checked')).toBe('true');
     });
 
     it('viewed files start folded when a view starts', async () => {
@@ -1810,7 +1814,7 @@ describe('CodeTab', () => {
       // Unfolding it afterwards keeps it viewed.
       await click(foldToggle(tab, 'src/app.ts'));
       expect(itemOf('src/app.ts')?.collapsed).toBe(false);
-      expect(viewedBox(tab, 'src/app.ts').checked).toBe(true);
+      expect(viewedBox(tab, 'src/app.ts').getAttribute('aria-checked')).toBe('true');
 
       // A commit's view starts again, and so does All commits after it.
       await chooseCommit(tab, /^Commit 2/);
@@ -1840,20 +1844,20 @@ describe('CodeTab', () => {
         });
       localStorage.setItem(key, JSON.stringify({ 'src/app.ts': fnv1a32(patch) }));
       const tab = await show();
-      expect(viewedBox(tab, 'src/app.ts').checked).toBe(true);
+      expect(viewedBox(tab, 'src/app.ts').getAttribute('aria-checked')).toBe('true');
       expect(itemOf('src/app.ts')?.collapsed).toBe(true);
 
       // Opened by hand, it stays open as it is unmarked, and folds as it is marked again.
       await click(foldToggle(tab, 'src/app.ts'));
       expect(itemOf('src/app.ts')?.collapsed).toBe(false);
       await click(viewedBox(tab, 'src/app.ts'));
-      expect(viewedBox(tab, 'src/app.ts').checked).toBe(false);
+      expect(viewedBox(tab, 'src/app.ts').getAttribute('aria-checked')).toBe('false');
       expect(itemOf('src/app.ts')?.collapsed).toBe(false);
       await click(viewedBox(tab, 'src/app.ts'));
       expect(itemOf('src/app.ts')?.collapsed).toBe(true);
 
       markElsewhere([]);
-      expect(viewedBox(tab, 'src/app.ts').checked).toBe(false);
+      expect(viewedBox(tab, 'src/app.ts').getAttribute('aria-checked')).toBe('false');
       expect(itemOf('src/app.ts')?.collapsed).toBe(false);
       markElsewhere(['src/app.ts', 'README.md']);
       expect(itemOf('src/app.ts')?.collapsed).toBe(true);
@@ -1970,10 +1974,8 @@ describe('CodeTab', () => {
       // mark, since the pull request does not change it.
       await chooseCommit(tab, /^Commit 2/);
       expect(await tab.findByText('1 / 1 viewed')).toBeTruthy();
-      expect(viewedBox(tab, 'src/app.ts').checked).toBe(true);
-      expect(
-        tab.getByTestId('header:src/extra.ts').querySelector('input[type="checkbox"]')
-      ).toBeNull();
+      expect(viewedBox(tab, 'src/app.ts').getAttribute('aria-checked')).toBe('true');
+      expect(tab.getByTestId('header:src/extra.ts').querySelector('[role="checkbox"]')).toBeNull();
     });
   });
 
@@ -2227,7 +2229,7 @@ describe('CodeTab', () => {
       expect(itemOf('README.md')?.collapsed).toBe(false);
       expect(view.scrollTo).toHaveBeenCalledWith({ type: 'item', id: 'README.md', align: 'start' });
       // Still viewed: only the fold changed.
-      expect(viewedBox(tab, 'README.md').checked).toBe(true);
+      expect(viewedBox(tab, 'README.md').getAttribute('aria-checked')).toBe('true');
     });
 
     it('a click on a header folds its file, but not one on its controls', async () => {
@@ -2238,14 +2240,17 @@ describe('CodeTab', () => {
       const title = document.createElement('span');
       title.setAttribute('data-title', '');
       title.textContent = 'README.md';
-      const mark = document.createElement('label');
-      mark.setAttribute('data-viewed-toggle', '');
+      const mark = document.createElement('button');
+      mark.type = 'button';
+      mark.setAttribute('role', 'checkbox');
+      const indicator = document.createElement('span');
+      mark.append(indicator);
       const button = document.createElement('button');
       header.append(title, mark, button);
       tab.getByTestId('diff-view').append(header);
       await click(title);
       expect(itemOf('README.md')?.collapsed).toBe(true);
-      await click(mark);
+      await click(indicator);
       await click(button);
       expect(itemOf('README.md')?.collapsed).toBe(true);
       await click(title);
@@ -2759,7 +2764,9 @@ describe('CodeTab', () => {
       await click(tab.getByRole('button', { name: /Code/ }));
       await click(tab.getByRole('button', { name: 'Hide test files' }));
       expect(tab.getByText('No files match the current filter.')).toBeTruthy();
-      await click(tab.getAllByRole('button', { name: 'Clear filter' })[0]);
+      const [clearFilter] = tab.getAllByRole('button', { name: 'Clear filter' });
+      if (!clearFilter) throw new Error('Missing Clear filter button');
+      await click(clearFilter);
       expect(diffNames()).toEqual(['src/app.ts']);
     });
 

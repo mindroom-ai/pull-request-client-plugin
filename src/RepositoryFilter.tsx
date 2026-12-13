@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import FocusTrap from 'focus-trap-react';
 import type { RectCords } from 'folds';
-import { ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Minus, Search } from 'lucide-react';
 import { usePluginTranslation } from '@mindroom/client-sdk/core';
-import { Menu, PopOut, useScreenSize } from '@mindroom/client-sdk/ui';
+import { Button, Menu, PopOut, TextField, useScreenSize } from '@mindroom/client-sdk/ui';
 import {
   buildRepositoryGroups,
   ownerFilterChecked,
@@ -63,13 +63,13 @@ export function RepositoryFilter({
   if (repos.length === 0 && owners.length > 0) {
     label =
       owners.length === 1
-        ? selectedOwners[0].name
+        ? (selectedOwners[0]?.name ?? label)
         : t('prPage.organizationCount', { count: owners.length });
-  } else if (owners.length === 0 && selectedRepos.length === 1) {
+  } else if (owners.length === 0 && selectedRepos.length === 1 && onlyRepo) {
     label = choices.some(
       (repo) => repo.key !== onlyRepo.key && repo.name.toLowerCase() === onlyRepo.name.toLowerCase()
     )
-      ? paths[0]
+      ? `${onlyRepo.owner}/${onlyRepo.name}`
       : onlyRepo.name;
   } else if (hasSelection) {
     label = t('prPage.repositoryCount', { count });
@@ -126,25 +126,29 @@ export function RepositoryFilter({
     if (refocus.current) event.preventDefault();
     return close();
   };
+  const clearQuery = () => {
+    setQuery('');
+    search.current?.focus({ preventScroll: true });
+  };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const { key, target, currentTarget } = event;
     if (key === 'Escape' && query) {
       event.preventDefault();
       event.stopPropagation();
-      setQuery('');
-    } else if (
-      key === 'Enter' &&
-      target instanceof HTMLInputElement &&
-      target.type === 'checkbox'
-    ) {
-      event.preventDefault();
-      target.click();
+      clearQuery();
     } else if (key === 'ArrowDown' || key === 'ArrowUp') {
-      const stops = [...currentTarget.querySelectorAll<HTMLElement>('input, button')];
+      // The field's clear icon is a Tab stop, not a row in the checklist.
+      const stops = [
+        search.current,
+        ...currentTarget.querySelectorAll<HTMLButtonElement>(
+          '[role="checkbox"], [data-clear-repos]'
+        ),
+      ].filter((stop) => stop !== null);
       const index = stops.findIndex((stop) => stop === target);
       if (index < 0) return;
-      event.preventDefault();
       const next = stops[(index + (key === 'ArrowDown' ? 1 : -1) + stops.length) % stops.length];
+      if (!next) return;
+      event.preventDefault();
       next.focus({ preventScroll: true });
       const list = next.closest('.mrpr-repo-list');
       if (!list) return;
@@ -179,12 +183,13 @@ export function RepositoryFilter({
         onKeyDown={handleKeyDown}
       >
         <div className="mrpr-root mrpr-repo-panel" style={pluginRootStyle()}>
-          <input
+          <TextField
             ref={search}
             type="search"
-            className="mrpr-input"
-            aria-label={searchLabel}
+            ariaLabel={searchLabel}
             placeholder={searchLabel}
+            before={<Search size={14} aria-hidden />}
+            clear={query ? { label: t('clearSearch'), onClear: clearQuery } : undefined}
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
           />
@@ -192,22 +197,21 @@ export function RepositoryFilter({
             {rows.map((row) => {
               const countId = row.count > 0 ? `${countPrefix}-${row.key}` : undefined;
               return (
-                <label
+                <button
                   key={row.key}
+                  type="button"
+                  role="checkbox"
                   className="mrpr-repo-choice"
+                  aria-checked={row.mixed ? 'mixed' : row.checked}
+                  aria-label={row.label}
+                  aria-describedby={countId}
+                  onClick={row.toggle}
                   data-owner={row.header || undefined}
                   data-indent={(grouped && !row.header) || undefined}
                 >
-                  <input
-                    type="checkbox"
-                    ref={(node) => {
-                      if (node) node.indeterminate = row.mixed;
-                    }}
-                    checked={row.checked}
-                    aria-label={row.label}
-                    aria-describedby={countId}
-                    onChange={row.toggle}
-                  />
+                  <span className="mrpr-checkbox-indicator" aria-hidden>
+                    {row.mixed ? <Minus /> : row.checked ? <Check /> : null}
+                  </span>
                   <span className="mrpr-truncate" title={row.name}>
                     {row.name}
                   </span>
@@ -221,22 +225,24 @@ export function RepositoryFilter({
                       </span>
                     </>
                   )}
-                </label>
+                </button>
               );
             })}
             {!rows.length && <p className="mrpr-status">{t('prPage.noMatchingRepositories')}</p>}
           </div>
           {hasSelection && (
-            <button
-              type="button"
-              className="mrpr-button"
+            <Button
+              size="sm"
+              tone="neutral"
+              fill="None"
+              data-clear-repos=""
               onClick={() => {
                 search.current?.focus({ preventScroll: true });
                 onChange({ owners: [], repos: [] });
               }}
             >
               {t('prPage.clearRepositories')}
-            </button>
+            </Button>
           )}
         </div>
       </Menu>

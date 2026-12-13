@@ -22,7 +22,7 @@ import { githubServer } from './testing/mindroomServer';
 // given of the threads, the commits and the chosen commit, how many review comments loaded of a
 // list cut short, which mount of the tab it is, and a button that chooses All commits.
 // The room has no MindRoom server unless a test gives one: the stand-in client knows no room.
-const roomServer = vi.hoisted(() => ({ current: undefined as unknown }));
+const roomServer = vi.hoisted<{ current: unknown }>(() => ({ current: undefined }));
 vi.mock('@mindroom/client-sdk/server', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@mindroom/client-sdk/server')>()),
   useMindroomServerStatus: () => ({ server: roomServer.current, pending: false }),
@@ -137,7 +137,7 @@ vi.mock('focus-trap-react', async () => ({
 
 const click = (element: HTMLElement) => act(async () => element.click());
 const type = (field: HTMLElement, value: string) =>
-  act(() => {
+  act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value);
     field.dispatchEvent(new Event('input', { bubbles: true }));
   });
@@ -1007,14 +1007,18 @@ describe('PullRequestPanel', () => {
 
       const adds = view.getAllByRole('button', { name: 'Add a GitHub token' });
       expect(adds).toHaveLength(3);
-      await click(adds[1]!);
+      const [, addToken] = adds;
+      if (!addToken) throw new Error('Missing Add a GitHub token button');
+      await click(addToken);
       expect(document.activeElement).toBe(view.getByLabelText('GitHub token'));
 
       limit = false;
       const reviewRequests = () =>
         fetchMock.mock.calls.filter(([url]) => url.includes('/pulls/200/reviews')).length;
       const before = reviewRequests();
-      await click(retries()[0]!);
+      const [retry] = retries();
+      if (!retry) throw new Error('Missing Try again button');
+      await click(retry);
       await waitUntil(() => expect(retries()).toHaveLength(2));
       expect(reviewRequests()).toBe(before + 1);
       // The form stays while any part still needs it.
@@ -1157,7 +1161,7 @@ describe('PullRequestPanel', () => {
           String(init?.body).includes('updatePullRequestBranch')
         );
         expect(updates).toHaveLength(1);
-        expect(JSON.parse(String(updates[0][1]?.body)).variables).toEqual({
+        expect(JSON.parse(String(updates[0]?.[1]?.body)).variables).toEqual({
           pullRequestId: 'PR_kw200',
           expectedHeadOid: 'abc123',
           updateMethod: 'MERGE',
@@ -1596,7 +1600,7 @@ describe('with the GitHub account connected in MindRoom', () => {
     const field = view.getByLabelText('GitHub token');
     expect(document.activeElement).toBe(field);
     fetchMock.mockImplementation(github);
-    await act(() => {
+    await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
         field,
         'ghp_mine'
@@ -1648,7 +1652,7 @@ describe('with the GitHub account connected in MindRoom', () => {
     localStorage.setItem(TOKEN_KEY, 'ghp_refused');
     let release!: (value: Response) => void;
     const held = new Promise<Response>((resolve) => (release = resolve));
-    fetchMock.mockImplementation(async (url, init) =>
+    fetchMock.mockImplementation(async (_url, init) =>
       new Headers(init?.headers).has('authorization')
         ? respond({ message: 'Bad credentials' }, 401)
         : held
@@ -1921,8 +1925,8 @@ describe('with the GitHub account connected in MindRoom', () => {
     expect(mindroom.githubRequests()).toEqual([]);
     // The person picks the server by its name: the answer that asks for a token is the server's.
     const inMindroom = view.getByLabelText('Save in MindRoom at mindroom.example.org');
-    expect((inMindroom as HTMLInputElement).checked).toBe(false);
-    expect((view.getByLabelText('Only this browser') as HTMLInputElement).checked).toBe(true);
+    expect(inMindroom.getAttribute('aria-checked')).toBe('false');
+    expect(view.getByLabelText('Only this browser').getAttribute('aria-checked')).toBe('true');
     expect(view.getByRole('button', { name: 'Remove token from MindRoom' })).toBeTruthy();
     await type(view.getByLabelText('GitHub token'), 'ghp_good');
     await click(inMindroom);
@@ -1962,7 +1966,7 @@ describe('with the GitHub account connected in MindRoom', () => {
     const kept = (view: Awaited<ReturnType<typeof show>>, token = 'ghp_bad') => {
       expect((view.getByLabelText('GitHub token') as HTMLInputElement).value).toBe(token);
       const inMindroom = view.getByLabelText('Save in MindRoom at mindroom.example.org');
-      expect((inMindroom as HTMLInputElement).checked).toBe(true);
+      expect(inMindroom.getAttribute('aria-checked')).toBe('true');
     };
 
     it('keeps the form and says the token was refused once the pull request read again loaded', async () => {
@@ -2239,7 +2243,7 @@ describe('with the GitHub account connected in MindRoom', () => {
     expect(await view.findByText('Add pull request cards')).toBeTruthy();
     expect((view.getByLabelText('GitHub token') as HTMLInputElement).value).toBe('ghp_typed');
     const inMindroom = view.getByLabelText('Save in MindRoom at mindroom.example.org');
-    expect((inMindroom as HTMLInputElement).checked).toBe(true);
+    expect(inMindroom.getAttribute('aria-checked')).toBe('true');
     expect(view.getAllByLabelText('GitHub token')).toHaveLength(1);
   });
 
