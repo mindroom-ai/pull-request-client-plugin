@@ -978,6 +978,7 @@ export function TokenForm({
                 tabIndex={checked ? 0 : -1}
                 onClick={() => setChosen(only ? undefined : serverToken.origin)}
                 onKeyDown={(event) => {
+                  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
                   if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(event.key))
                     return;
                   event.preventDefault();

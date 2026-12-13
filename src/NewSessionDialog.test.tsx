@@ -82,7 +82,11 @@ function link(
     }
   );
 }
-async function setup(client = testMatrixClient(), screenSize: 'Desktop' | 'Mobile' = 'Desktop') {
+async function setup(
+  client = testMatrixClient(),
+  screenSize: 'Desktop' | 'Mobile' = 'Desktop',
+  pullRequest = ref
+) {
   const send = vi.spyOn(client, 'sendTextMessage').mockResolvedValue({ event_id: ROOT_ID });
   const state = vi
     .spyOn(client, 'sendStateEvent')
@@ -96,7 +100,7 @@ async function setup(client = testMatrixClient(), screenSize: 'Desktop' | 'Mobil
         </button>
         {open && (
           <NewSessionDialog
-            pullRequest={ref}
+            pullRequest={pullRequest}
             title="Tune the controller"
             onClose={() => setOpen(false)}
           />
@@ -126,6 +130,17 @@ async function setup(client = testMatrixClient(), screenSize: 'Desktop' | 'Mobil
 beforeEach(() => navigate.mockClear());
 
 describe('New session dialog', () => {
+  it('uses the same title for the wrapping heading and the dialog name', async () => {
+    const pullRequest = { ...ref, repo: 'widgets'.repeat(12) };
+    const { view, prompt } = await setup(testMatrixClient(), 'Desktop', pullRequest);
+    const name = `New session on acme/${pullRequest.repo} #42`;
+    expect(view.getByRole('dialog', { name })).toBeTruthy();
+    expect(view.getByRole('heading', { name, level: 2 }).matches('.mrpr-session-title')).toBe(true);
+    const submit = view.getByRole('button', { name: 'Start session' });
+    expect(submit.closest('form')).toBeNull();
+    expect(submit).toHaveProperty('form', prompt.closest('form'));
+  });
+
   it('prefers the most recently linked writable room, then same-repo rooms, then other rooms by name', async () => {
     const client = testMatrixClient();
     const recent = room(client, 'zephyr', 'Zephyr');
@@ -225,10 +240,15 @@ describe('New session dialog', () => {
     const client = testMatrixClient();
     const target = room(client, 'zephyr', 'Zephyr', { canLink: false });
     const { view, send, state, prompt } = await setup(client, 'Mobile');
+    const form = prompt.closest('form');
+    expect(form).not.toBeNull();
+    const start = view.getByRole('button', { name: 'Start session' });
+    expect(start.closest('form')).toBe(form);
+    expect(view.getByRole('button', { name: 'Cancel' }).closest('form')).toBe(form);
     expect(view.getByText('The PR link will be shared in the message.')).toBeTruthy();
     const body = `What changed in ${url}?`;
     await type(prompt, body);
-    await click(view.getByRole('button', { name: 'Start session' }));
+    await click(start);
     expect(send).toHaveBeenCalledExactlyOnceWith(target.roomId, null, body, expect.any(String));
     expect(state).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledExactlyOnceWith(target.roomId, ROOT_ID, undefined);

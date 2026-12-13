@@ -5,7 +5,6 @@ import { useThreadStatuses } from '@mindroom/client-sdk/room';
 import {
   Button,
   FormSheet,
-  SectionLabel,
   Select,
   SheetActions,
   TextAreaField,
@@ -140,9 +139,11 @@ export function NewSessionDialog({
   const selectedRoom = rooms.find((room) => room.roomId === selected);
   const formId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
+  const screenSize = useScreenSize();
+  // Match FormSheet's mount-time choice so resizing can't move the actions or steal focus.
+  const [phone] = useState(screenSize === 'Mobile');
   // Let the kit focus the close button (or the sheet on phones, without opening the keyboard).
-  const mobile = useScreenSize() === 'Mobile';
-  const [focusPrompt] = useState(!mobile && rooms.length > 0);
+  const [focusPrompt] = useState(!phone && rooms.length > 0);
   useEffect(() => {
     if (!focusPrompt) return undefined;
     // Wait for the modal to capture the launcher before putting focus on the prompt.
@@ -198,29 +199,32 @@ export function NewSessionDialog({
     if (eventId) openSession(roomId, eventId);
   };
 
+  const sessionTitle = t('newSession.title', pullRequest);
   const roomLabel = t('newSession.room');
+  const actions = (
+    <SheetActions>
+      <Button tone="neutral" disabled={sending} onClick={onClose}>
+        {t('newSession.cancel')}
+      </Button>
+      <Button
+        type="submit"
+        form={formId}
+        tone="primary"
+        disabled={sending || !selectedRoom || !prompt.trim()}
+      >
+        {t(sending ? 'newSession.sending' : 'newSession.start')}
+      </Button>
+    </SheetActions>
+  );
   return (
     <FormSheet
       placement="modal"
-      title={t('newSession.title', pullRequest)}
+      title={sessionTitle}
+      headerContent={<h2 className="mrpr-session-title">{sessionTitle}</h2>}
       closeLabel={t('newSession.close')}
       onClose={onClose}
       busy={sending}
-      footer={
-        <SheetActions>
-          <Button tone="neutral" disabled={sending} onClick={onClose}>
-            {t('newSession.cancel')}
-          </Button>
-          <Button
-            type="submit"
-            form={formId}
-            tone="primary"
-            disabled={sending || !selectedRoom || !prompt.trim()}
-          >
-            {t(sending ? 'newSession.sending' : 'newSession.start')}
-          </Button>
-        </SheetActions>
-      }
+      footer={phone ? undefined : actions}
     >
       <form
         id={formId}
@@ -230,7 +234,9 @@ export function NewSessionDialog({
       >
         {title && <p className="mrpr-status">{title}</p>}
         <div className="mrpr-session-room">
-          <SectionLabel>{roomLabel}</SectionLabel>
+          <span className="mrpr-session-room-label" aria-hidden>
+            {roomLabel}
+          </span>
           <Select
             ariaLabel={roomLabel}
             value={selectedRoom?.roomId}
@@ -279,6 +285,8 @@ export function NewSessionDialog({
         {selectedRoom && !canLink(selectedRoom, client.getSafeUserId()) && (
           <p className="mrpr-status">{t('newSession.messageLinkOnly')}</p>
         )}
+        {/* On phones the actions scroll with the fields, above the on-screen keyboard. */}
+        {phone && <div className="mrpr-session-actions">{actions}</div>}
       </form>
     </FormSheet>
   );

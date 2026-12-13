@@ -710,6 +710,21 @@ describe('the token saved in MindRoom', () => {
     expect(mindroom.tabIndex).toBe(0);
     expect(mindroom.getAttribute('aria-checked')).toBe('true');
     expect(browser.tabIndex).toBe(-1);
+    const shortcut = new KeyboardEvent('keydown', {
+      key: 'ArrowLeft',
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    const preventDefault = vi.spyOn(shortcut, 'preventDefault');
+    await act(async () => {
+      mindroom.dispatchEvent(shortcut);
+    });
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(mindroom);
+    expect(mindroom.getAttribute('aria-checked')).toBe('true');
+    expect(browser.getAttribute('aria-checked')).toBe('false');
+
     await arrow(mindroom, 'ArrowDown');
     expect(document.activeElement).toBe(browser);
     expect(browser.getAttribute('aria-checked')).toBe('true');
