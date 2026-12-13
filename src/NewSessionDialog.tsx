@@ -147,7 +147,7 @@ export function NewSessionDialog({
   useEffect(() => {
     if (!focusPrompt) return undefined;
     // Wait for the modal to capture the launcher before putting focus on the prompt.
-    const frame = requestAnimationFrame(() => field.current?.focus({ preventScroll: true }));
+    const frame = requestAnimationFrame(() => field.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [focusPrompt]);
   const mounted = useRef(false);
@@ -234,24 +234,27 @@ export function NewSessionDialog({
       >
         {title && <p className="mrpr-status">{title}</p>}
         <div className="mrpr-session-room">
-          <span className="mrpr-session-room-label" aria-hidden>
-            {roomLabel}
-          </span>
-          <Select
-            ariaLabel={roomLabel}
-            value={selectedRoom?.roomId}
-            onChange={setSelected}
-            placeholder={t('newSession.chooseRoom')}
-            disabled={sending || !rooms.length}
-            searchable={rooms.length > 6}
-            options={rooms.map(({ roomId, name }) => {
-              const label = names.get(roomId) ?? name;
-              return {
-                value: roomId,
-                label: priorities.has(roomId) ? t('newSession.linkedRoom', { name: label }) : label,
-              };
-            })}
-          />
+          {/* eslint-disable-next-line jsx-a11y/label-has-associated-control -- Select renders a native button inside this label. */}
+          <label className="mrpr-session-room">
+            <span className="mrpr-session-room-label">{roomLabel}</span>
+            <Select
+              ariaLabel={roomLabel}
+              value={selectedRoom?.roomId}
+              onChange={setSelected}
+              placeholder={t('newSession.chooseRoom')}
+              disabled={sending || !rooms.length}
+              searchable={rooms.length > 6}
+              options={rooms.map(({ roomId, name }) => {
+                const label = names.get(roomId) ?? name;
+                return {
+                  value: roomId,
+                  label: priorities.has(roomId)
+                    ? t('newSession.linkedRoom', { name: label })
+                    : label,
+                };
+              })}
+            />
+          </label>
           {selected && !selectedRoom && (
             <p className="mrpr-status" role="alert">
               {t('newSession.roomUnavailable')}

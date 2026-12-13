@@ -44,13 +44,13 @@ const key = (element: HTMLElement, key: string, modifiers?: KeyboardEventInit) =
   act(async () => {
     element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...modifiers }));
   });
-const openRooms = async (picker: HTMLElement) => {
+const openRooms = async (picker: HTMLElement, opener = picker) => {
   // The anchored picker closes if its trigger has no layout box (always true in jsdom).
   const rect = new DOMRect(8, 8, 180, 34);
   vi.spyOn(picker, 'getClientRects').mockReturnValue(
     Object.assign([rect], { item: (index: number) => (index === 0 ? rect : null) })
   );
-  await click(picker);
+  await click(opener);
 };
 function room(
   client: MatrixClient,
@@ -139,6 +139,19 @@ describe('New session dialog', () => {
     const submit = view.getByRole('button', { name: 'Start session' });
     expect(submit.closest('form')).toBeNull();
     expect(submit).toHaveProperty('form', prompt.closest('form'));
+  });
+
+  it('opens the room picker when its visible label is clicked', async () => {
+    const client = testMatrixClient();
+    room(client, 'workshop', 'Workshop');
+    const { view, prompt, picker } = await setup(client);
+    await vi.waitFor(() => expect(document.activeElement).toBe(prompt));
+    const label = view.getByText('Room', { selector: '.mrpr-session-room-label' });
+    expect(label.closest('label')?.control).toBe(picker);
+    await openRooms(picker, label);
+    expect(view.getByRole('menuitemradio', { name: 'Workshop' })).toBeTruthy();
+    await key(view.getByRole('menu', { name: 'Room' }), 'Escape');
+    await vi.waitFor(() => expect(document.activeElement).toBe(picker));
   });
 
   it('prefers the most recently linked writable room, then same-repo rooms, then other rooms by name', async () => {

@@ -280,7 +280,6 @@ function FileMeta({ path }: { path: string }) {
         <button
           type="button"
           role="checkbox"
-          data-viewed-toggle=""
           className="mrpr-viewed"
           aria-checked={viewed === 'viewed'}
           aria-label={t(changed ? 'code.changed' : 'code.viewed')}
@@ -908,7 +907,6 @@ export function CodeTab({
     for (const node of event.nativeEvent.composedPath()) {
       if (!(node instanceof HTMLElement)) continue;
       if (node instanceof HTMLButtonElement || node instanceof HTMLAnchorElement) return;
-      if (node.hasAttribute('data-viewed-toggle')) return;
       if (node.hasAttribute('data-diffs-header')) {
         const path = node.querySelector('[data-title]')?.textContent?.trim();
         if (path && items.some((item) => item.id === path)) toggleFolded(path);
