@@ -276,7 +276,9 @@ describe('Pull Requests page', () => {
 
   it('leaves rail visibility to the host and only shows a dot for active linked sessions', async () => {
     const data = fixture({ linked: false });
-    const useRailState = plugin.railTabs![0]!.useState!;
+    const hook = plugin.railTabs?.[0]?.useState;
+    if (!hook) throw new Error('Missing Pull Requests rail state');
+    const useRailState = hook;
     function State() {
       return <output>{JSON.stringify(useRailState())}</output>;
     }

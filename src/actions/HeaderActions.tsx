@@ -12,9 +12,7 @@ import {
   IconButton as PlainIconButton,
   Icons,
   Line,
-  Overlay,
-  OverlayBackdrop,
-  OverlayCenter,
+  Text,
   type IconSrc,
   type RectCords,
 } from 'folds';
@@ -22,13 +20,16 @@ import { MoreHorizontal, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePluginTranslation } from '@mindroom/client-sdk/core';
 import {
+  Button,
   Dialog,
   IconButton,
   IconTooltip,
   Menu,
   MenuEntry,
   MenuGroup,
+  ModalLayer,
   PopOut,
+  SheetActions,
 } from '@mindroom/client-sdk/ui';
 import { checksState } from '../detail/detail.logic';
 import {
@@ -678,50 +679,29 @@ function DeleteBranchDialog({
   const t = usePluginTranslation('pull-requests');
   const titleId = useId();
   const bodyId = useId();
-  const cancel = () => {
-    onCancel();
-    return true;
-  };
   return (
-    <Overlay open backdrop={<OverlayBackdrop />}>
-      <OverlayCenter>
-        <FocusTrap
-          focusTrapOptions={{
-            escapeDeactivates: cancel,
-            clickOutsideDeactivates: cancel,
-            setReturnFocus: returnFocus,
-          }}
-        >
-          <div className="mrpr-root" style={pluginRootStyle()}>
-            <Dialog
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby={titleId}
-              aria-describedby={bodyId}
-              className="mrpr-dialog"
-            >
-              <p id={titleId} className="mrpr-dialog-title">
-                {t('actions.deleteTitle', { branch })}
-              </p>
-              <p id={bodyId} className="mrpr-dialog-body">
-                {t('actions.deleteBody', { branch, repo: repository })}
-              </p>
-              <div className="mrpr-dialog-actions">
-                <button type="button" className="mrpr-button" onClick={onCancel}>
-                  {t('actions.cancel')}
-                </button>
-                <button
-                  type="button"
-                  className="mrpr-button mrpr-button-danger"
-                  onClick={onConfirm}
-                >
-                  {t('actions.deleteBranch')}
-                </button>
-              </div>
-            </Dialog>
-          </div>
-        </FocusTrap>
-      </OverlayCenter>
-    </Overlay>
+    <ModalLayer
+      aria-labelledby={titleId}
+      aria-describedby={bodyId}
+      focus={{ setReturnFocus: returnFocus }}
+      onClose={onCancel}
+    >
+      <Dialog className="mrpr-branch-confirm">
+        <Text as="h2" size="H4" id={titleId}>
+          {t('actions.deleteTitle', { branch })}
+        </Text>
+        <Text as="p" size="T300" id={bodyId}>
+          {t('actions.deleteBody', { branch, repo: repository })}
+        </Text>
+        <SheetActions>
+          <Button tone="neutral" onClick={onCancel}>
+            {t('actions.cancel')}
+          </Button>
+          <Button tone="critical" onClick={onConfirm}>
+            {t('actions.deleteBranch')}
+          </Button>
+        </SheetActions>
+      </Dialog>
+    </ModalLayer>
   );
 }

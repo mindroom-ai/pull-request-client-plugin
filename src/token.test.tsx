@@ -462,7 +462,7 @@ describe('a change of the connection', () => {
       'fetch',
       vi.fn(() => Promise.resolve(notFound()))
     );
-    let login: string | undefined;
+    let login: string | undefined = undefined;
     const server = serverAs(() => login);
     const anonymous = titlesUnder(false);
     const view = await rooms(
@@ -534,7 +534,8 @@ describe('a change of the connection', () => {
     const server = serverAs(() => 'alice');
     await rooms(room('served', server));
     await waitUntil(() => expect(accesses.served?.key).toBe(keyAs('alice')));
-    const access = accesses.served as GitHubAccess;
+    const access = accesses.served;
+    if (!access) throw new Error('Missing served access');
     expect(access.authFor(false)).toBeUndefined();
     expect((access.authFor(keyAs('alice')) as GitHubViaServer).server).toBe(server);
     // Another login's key, another credential's of the same login, or the token's while none is
@@ -624,7 +625,7 @@ describe('the token saved in MindRoom', () => {
     return respond({ ...apiPull, title });
   };
   const type = (field: HTMLElement, value: string) =>
-    act(() => {
+    act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value);
       field.dispatchEvent(new Event('input', { bubbles: true }));
     });
@@ -681,14 +682,38 @@ describe('the token saved in MindRoom', () => {
     await waitUntil(() => expect(accesses.reader?.connection).toBe('app'));
     // The default comes first.
     expect(view.getAllByRole('radio')[0]).toBe(view.getByLabelText('Only this browser'));
-    expect((view.getByLabelText('Only this browser') as HTMLInputElement).checked).toBe(true);
-    expect((view.getByLabelText(`Save in MindRoom at ${HOST}`) as HTMLInputElement).checked).toBe(
-      false
+    expect(view.getByLabelText('Only this browser').getAttribute('aria-checked')).toBe('true');
+    expect(view.getByLabelText(`Save in MindRoom at ${HOST}`).getAttribute('aria-checked')).toBe(
+      'false'
     );
     await save(view, 'ghp_mine');
     await waitUntil(() => expect(accesses.reader?.via).toBe('token'));
     expect(localStorage.getItem(TOKEN_KEY)).toBe('ghp_mine');
     expect(mindroom.tokenRequests()).toEqual([]);
+  });
+
+  it('moves focus and selection together with the radio arrow keys', async () => {
+    const view = await form(githubServer(github).server);
+    const browser = view.getByRole('radio', { name: 'Only this browser' });
+    const mindroom = view.getByRole('radio', { name: `Save in MindRoom at ${HOST}` });
+    const arrow = (target: HTMLElement, key: string) =>
+      act(async () => {
+        target.dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+        );
+      });
+    expect(browser.tabIndex).toBe(0);
+    expect(mindroom.tabIndex).toBe(-1);
+    browser.focus();
+    await arrow(browser, 'ArrowRight');
+    expect(document.activeElement).toBe(mindroom);
+    expect(mindroom.tabIndex).toBe(0);
+    expect(mindroom.getAttribute('aria-checked')).toBe('true');
+    expect(browser.tabIndex).toBe(-1);
+    await arrow(mindroom, 'ArrowDown');
+    expect(document.activeElement).toBe(browser);
+    expect(browser.getAttribute('aria-checked')).toBe('true');
+    expect(mindroom.getAttribute('aria-checked')).toBe('false');
   });
 
   it("goes back to this browser alone once the room's MindRoom server is another", async () => {
@@ -706,11 +731,11 @@ describe('the token saved in MindRoom', () => {
         </>
       )
     );
-    expect((view.getByLabelText('Only this browser') as HTMLInputElement).checked).toBe(true);
+    expect(view.getByLabelText('Only this browser').getAttribute('aria-checked')).toBe('true');
     expect(view.queryByLabelText(`Save in MindRoom at ${HOST}`)).toBeNull();
     expect(
-      (view.getByLabelText('Save in MindRoom at other.example.net') as HTMLInputElement).checked
-    ).toBe(false);
+      view.getByLabelText('Save in MindRoom at other.example.net').getAttribute('aria-checked')
+    ).toBe('false');
     await save(view, 'ghp_mine');
     expect(localStorage.getItem(TOKEN_KEY)).toBe('ghp_mine');
     expect(mindroom.tokenRequests()).toEqual([]);

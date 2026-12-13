@@ -27,6 +27,7 @@ import {
   useMindroomServerStatus,
   type MindroomServer,
 } from '@mindroom/client-sdk/server';
+import { Button, TextField } from '@mindroom/client-sdk/ui';
 import { GitHubError, refused, type GitHubAuth, type GitHubViaServer } from './github';
 
 const KEY = 'githubToken';
@@ -882,7 +883,7 @@ export function TokenForm({
     (element: HTMLInputElement | null) => {
       field.current = element;
       if (typeof inputRef === 'function') inputRef(element);
-      else if (inputRef) (inputRef as MutableRefObject<HTMLInputElement | null>).current = element;
+      else if (inputRef) inputRef.current = element;
     },
     [inputRef]
   );
@@ -932,49 +933,68 @@ export function TokenForm({
         <p className="mrpr-status">{t(`token.hint.${reason}`)}</p>
       )}
       <div className="mrpr-token-row">
-        <input
+        <TextField
           ref={setField}
-          className="mrpr-input"
           type="password"
           autoComplete="off"
-          aria-label={t('token.label')}
+          ariaLabel={t('token.label')}
           value={value}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => setValue(event.currentTarget.value)}
         />
         {/* Not disabled while saving, which would take the focus from it. */}
-        <button className="mrpr-button" type="submit" aria-disabled={writing || undefined}>
+        <Button size="sm" tone="primary" type="submit" aria-disabled={writing || undefined}>
           {t('token.save')}
-        </button>
+        </Button>
         {onCancel ? (
-          <button
-            className="mrpr-button"
-            type="button"
+          <Button
+            size="sm"
+            tone="neutral"
             // The form stays while it saves: what comes of it is said here.
             aria-disabled={saving || undefined}
             onClick={() => (saving ? undefined : onCancel())}
           >
             {t('token.cancel')}
-          </button>
+          </Button>
         ) : null}
-        <span className="mrpr-status" aria-live="polite">
-          {saving ? t('token.saving') : null}
-        </span>
       </div>
+      <span className={saving ? 'mrpr-status' : 'mrpr-sr-only'} aria-live="polite">
+        {saving ? t('token.saving') : null}
+      </span>
       {serverToken ? (
         <div className="mrpr-token-where" role="radiogroup" aria-label={t('token.where')}>
-          {[true, false].map((only) => (
-            <label key={String(only)}>
-              <input
-                type="radio"
-                name="mrpr-token-where"
-                checked={only !== inMindroom}
-                onChange={() => setChosen(only ? undefined : serverToken.origin)}
-              />{' '}
-              {only
-                ? t('token.inBrowser')
-                : t('token.inMindroom', { host: hostOf(serverToken.origin) })}
-            </label>
-          ))}
+          {[true, false].map((only) => {
+            const label = only
+              ? t('token.inBrowser')
+              : t('token.inMindroom', { host: hostOf(serverToken.origin) });
+            const checked = only !== inMindroom;
+            return (
+              <button
+                key={String(only)}
+                type="button"
+                role="radio"
+                className="mrpr-token-choice"
+                aria-label={label}
+                aria-checked={checked}
+                tabIndex={checked ? 0 : -1}
+                onClick={() => setChosen(only ? undefined : serverToken.origin)}
+                onKeyDown={(event) => {
+                  if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(event.key))
+                    return;
+                  event.preventDefault();
+                  // Either direction wraps to the other radio in this two-choice group.
+                  const sibling = only
+                    ? event.currentTarget.nextElementSibling
+                    : event.currentTarget.previousElementSibling;
+                  if (!(sibling instanceof HTMLButtonElement)) return;
+                  sibling.focus();
+                  sibling.click();
+                }}
+              >
+                <span className="mrpr-radio-indicator" aria-hidden />
+                {label}
+              </button>
+            );
+          })}
         </div>
       ) : null}
       {removeFailed ? (

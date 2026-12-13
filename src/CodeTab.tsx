@@ -29,6 +29,7 @@ import diffWorkerSource from '@pierre/diffs/worker/worker-portable.js?raw';
 import type { GitStatus } from '@pierre/trees';
 import {
   ChartBar,
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
@@ -276,22 +277,21 @@ function FileMeta({ path }: { path: string }) {
     <span className="mrpr-file-meta">
       {stat ? <PullRequestDiffStat additions={stat.additions} deletions={stat.deletions} /> : null}
       {header && viewed !== undefined ? (
-        <label
+        <button
+          type="button"
+          role="checkbox"
           data-viewed-toggle=""
           className="mrpr-viewed"
-          onClick={(event) => event.stopPropagation()}
+          aria-checked={viewed === 'viewed'}
+          aria-label={t(changed ? 'code.changed' : 'code.viewed')}
+          onClick={(event) => {
+            event.stopPropagation();
+            header.setViewed(path, event.shiftKey);
+          }}
         >
-          <input
-            type="checkbox"
-            aria-label={t(changed ? 'code.changed' : 'code.viewed')}
-            checked={viewed === 'viewed'}
-            onChange={(event) =>
-              header.setViewed(
-                path,
-                event.nativeEvent instanceof MouseEvent && event.nativeEvent.shiftKey
-              )
-            }
-          />
+          <span className="mrpr-checkbox-indicator" aria-hidden>
+            {viewed === 'viewed' && <Check />}
+          </span>
           {changed ? (
             <IconTooltip label={t('code.changedHint')}>
               {(triggerRef) => (
@@ -303,7 +303,7 @@ function FileMeta({ path }: { path: string }) {
           ) : (
             <span>{t('code.viewed')}</span>
           )}
-        </label>
+        </button>
       ) : null}
     </span>
   );
@@ -1131,6 +1131,7 @@ export function CodeTab({
       scopedDistributionFiles,
       activeKinds,
       dirPrefix,
+      setDirPrefix,
       prefs,
       toggleKind,
     ]

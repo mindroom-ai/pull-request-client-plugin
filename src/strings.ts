@@ -2,6 +2,7 @@
 // `usePluginTranslation('pull-requests')`.
 export const en = {
   railLabel: 'Pull Requests',
+  clearSearch: 'Clear search',
   railDescription:
     'Show a Pull Requests button in the sidebar for linked pull requests and their sessions. When hidden, open it from the ⋮ menu in Home.',
   prPage: {
@@ -50,6 +51,7 @@ export const en = {
     button: '+ New session',
     title: 'New session on {{owner}}/{{repo}} #{{number}}',
     close: 'Close',
+    cancel: 'Cancel',
     room: 'Room',
     roomWithAddress: '{{name}} ({{address}})',
     linkedRoom: '{{name}} (linked)',

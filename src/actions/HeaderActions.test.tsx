@@ -16,9 +16,10 @@ import {
   type ActionResult,
 } from './usePullRequestActions';
 
-vi.mock('focus-trap-react', async () => ({
-  default: (await import('../testing/focusTrapStandIn')).FocusTrapStandIn,
-}));
+vi.mock('focus-trap-react', async () => {
+  const { FocusTrapStandIn } = await import('../testing/focusTrapStandIn');
+  return { default: FocusTrapStandIn, FocusTrap: FocusTrapStandIn };
+});
 
 const STORAGE = 'mindroom.plugin:%40plugin-tester%3Aexample.org/pull-requests/';
 const GRAPHQL = 'https://api.github.com/graphql';
@@ -417,7 +418,7 @@ describe('HeaderActions', () => {
       'Merge',
       'Rebase and merge',
     ]);
-    expect(methods[0].getAttribute('aria-checked')).toBe('true');
+    expect(methods[0]?.getAttribute('aria-checked')).toBe('true');
     // The rows as drawn, top to bottom: the method group is only radios.
     expect(view.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'Enable auto-merge',
@@ -501,9 +502,13 @@ describe('HeaderActions', () => {
     await openMenu(view);
     await click(await view.findByRole('menuitem', { name: 'Delete branch' }));
     const dialog = view.getByRole('dialog', { name: 'Delete branch feature?' });
-    expect(dialog.textContent).toContain(
-      'This deletes feature from o/r on GitHub. Local branches and worktrees are not changed.'
-    );
+    expect(
+      view.getByRole('dialog', {
+        name: 'Delete branch feature?',
+        description:
+          'This deletes feature from o/r on GitHub. Local branches and worktrees are not changed.',
+      })
+    ).toBe(dialog);
     expect(writes()).toEqual([]);
     await click(view.getByRole('button', { name: 'Cancel' }));
     expect(view.queryByRole('dialog')).toBeNull();
@@ -511,10 +516,7 @@ describe('HeaderActions', () => {
 
     await openMenu(view);
     await click(await view.findByRole('menuitem', { name: 'Delete branch' }));
-    const confirm = view
-      .getByRole('dialog')
-      .querySelector<HTMLButtonElement>('button:last-of-type')!;
-    expect(confirm.textContent).toBe('Delete branch');
+    const confirm = view.getByRole('button', { name: 'Delete branch' });
     await click(confirm);
     await waitUntil(() => expect(view.getByRole('status').textContent).toContain('Branch deleted'));
     // Only where the pull request left it: GitHub refuses if the branch moved since.

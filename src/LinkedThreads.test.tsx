@@ -40,9 +40,9 @@ const OTHER = '!other:example.org';
 const REF = { owner: 'MINDROOM-AI', repo: 'MindRoom-Chat', number: 200 };
 const link = (room: ReturnType<typeof addTestRoom>, id: string, day = 1) =>
   linkTestThread(room, id, 200, `2026-11-${String(day).padStart(2, '0')}T10:00:00Z`);
-const click = (element: HTMLElement) => act(() => element.click());
+const click = (element: HTMLElement) => act(async () => element.click());
 const search = (element: HTMLElement, text: string) =>
-  act(() => {
+  act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(element, text);
     element.dispatchEvent(new Event('input', { bubbles: true }));
   });
@@ -106,17 +106,19 @@ describe('Matrix linked thread index', () => {
     ] as const;
     for (const event of events) expect(client.listenerCount(event)).toBe(1);
     both('$Current $Local $Remote $LatestDone! $FirstDone!');
-    await act(() => writeTestState(other, 'm.room.pinned_events', '', { pinned: ['$FirstDone'] }));
+    await act(async () =>
+      writeTestState(other, 'm.room.pinned_events', '', { pinned: ['$FirstDone'] })
+    );
     both('$Current $Local $FirstDone $Remote $LatestDone!');
-    await act(() => resolveTestThread(other, '$Remote'));
+    await act(async () => resolveTestThread(other, '$Remote'));
     both('$Current $Local $FirstDone $LatestDone! $Remote!');
-    await act(() => linkTestThread(local, '$Local', 200, '', false));
+    await act(async () => linkTestThread(local, '$Local', 200, '', false));
     both('$Current $FirstDone $LatestDone! $Remote!');
-    await act(() => other.updateMyMembership('leave'));
+    await act(async () => other.updateMyMembership('leave'));
     both('$Current $LatestDone!');
-    await act(() => invite.updateMyMembership('join'));
+    await act(async () => invite.updateMyMembership('join'));
     both('$Current $Invited $LatestDone!');
-    await act(() => link(addTestRoom(client, '!new:example.org'), '$New', 10));
+    await act(async () => link(addTestRoom(client, '!new:example.org'), '$New', 10));
     both('$Current $New $Invited $LatestDone!');
     view.unmount();
     for (const event of events) expect(client.listenerCount(event)).toBe(0);
@@ -142,7 +144,7 @@ describe('Linked thread navigation', () => {
     await click(trigger);
     const current = view.getByRole('button', { name: 'Current Current' });
     current.focus();
-    await act(() => {
+    await act(async () => {
       trapOptions().escapeDeactivates?.();
     });
     expect(view.queryByRole('dialog')).toBeNull();
@@ -168,7 +170,7 @@ describe('Linked thread navigation', () => {
     await click(trigger);
     view.getByRole('button', { name: 'First' }).focus();
     const press = new MouseEvent('mousedown', { clientX: 30, clientY: 20, cancelable: true });
-    await act(() => {
+    await act(async () => {
       const outside = trapOptions().clickOutsideDeactivates;
       if (typeof outside === 'function') outside(press);
     });
@@ -216,9 +218,9 @@ describe('Linked thread navigation', () => {
     expect(setLayout).not.toHaveBeenCalled();
     await click(view.getByRole('button', { name: 'Local' }));
     expect(mocks.navigate).toHaveBeenLastCalledWith(ROOM, '$Local');
-    expect(mocks.closePanel.mock.invocationCallOrder[0]!).toBeLessThan(
-      mocks.navigate.mock.invocationCallOrder[1]!
-    );
+    const [, navigatedAt] = mocks.navigate.mock.invocationCallOrder;
+    if (navigatedAt === undefined) throw new Error('Missing second navigation');
+    expect(mocks.closePanel.mock.invocationCallOrder[0]).toBeLessThan(navigatedAt);
     expect(setLayout).not.toHaveBeenCalled();
   });
 
@@ -271,7 +273,8 @@ describe('Linked thread navigation', () => {
     expect(view.queryByRole('button', { name: 'One' })).toBeNull();
     await search(filter, 'Special Project');
     expect(view.getByRole('button', { name: 'Another remote Special project' })).toBeTruthy();
-    await search(filter, '');
+    await click(view.getByRole('button', { name: 'Clear search' }));
+    expect(document.activeElement).toBe(filter);
     expect(view.queryByRole('button', { name: 'Cold root Special project' })).toBeNull();
     await click(folded);
     expect(view.getByRole('button', { name: 'Cold root Special project' })).toBeTruthy();
