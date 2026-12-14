@@ -39,7 +39,7 @@
 }
 .mrpr-card-threads .mrpr-compact-search {
   flex-shrink: 0;
-  margin-inline: 0.875rem;
+  padding: 0.375rem 0.75rem 0.25rem;
 }
 .mrpr-card-threads .mrpr-linked-scroll {
   flex: 1 1 auto;
@@ -1221,13 +1221,42 @@
 }
 .mrpr-branch-confirm.mrpr-branch-confirm {
   box-sizing: border-box;
-  display: grid;
-  gap: 0.75rem;
   inline-size: min(26rem, calc(100vi - 2rem));
+  max-inline-size: none;
   max-block-size: calc(100dvb - 2rem);
-  padding: 1.125rem;
   overflow: auto;
   overflow-wrap: anywhere;
+}
+.mrpr-branch-confirm-header.mrpr-branch-confirm-header {
+  block-size: auto;
+  min-block-size: 3.5rem;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem 0.25rem;
+}
+.mrpr-branch-confirm-title {
+  flex: 1;
+  min-inline-size: 0;
+}
+.mrpr-branch-confirm-body {
+  display: grid;
+  gap: 1rem;
+  padding: 0.5rem 1rem 1rem;
+}
+@media not all and (forced-colors: active) {
+  :root[data-theme-kind='dark'] .mrpr-confirm-critical {
+    background-color: #b4232c;
+    border-color: rgb(255 255 255 / 12%);
+    color: #fff;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 16%),
+      0 1px 3px rgb(0 0 0 / 22%);
+  }
+  :root[data-theme-kind='dark'] .mrpr-confirm-critical:hover {
+    background-color: #c62b35;
+  }
+  :root[data-theme-kind='dark'] .mrpr-confirm-critical:active {
+    background-color: #9e1d25;
+  }
 }
 /* A finger needs a larger target than a pointer. */
 @media (any-pointer: coarse) {
@@ -2298,18 +2327,11 @@ a.mrpr-thread-menu-item:focus-visible {
   color: var(--pr-fg);
   outline: none;
 }
-/* The keyboard's item has its own outline, apart from its rim and the current item's ring, so
-   it shows where the pointer rests on another item, and in forced colors. */
+/* The keyboard's item has its own outline, distinct from the current item's fill. */
 button.mrpr-thread-menu-item:focus-visible,
 a.mrpr-thread-menu-item:focus-visible {
   outline: 2px solid var(--pr-primary);
   outline-offset: 2px;
-}
-@media (forced-colors: active) {
-  button.mrpr-thread-menu-item:focus-visible,
-  a.mrpr-thread-menu-item:focus-visible {
-    outline-color: Highlight;
-  }
 }
 button.mrpr-thread-menu-item:active,
 a.mrpr-thread-menu-item:active {
@@ -2327,11 +2349,53 @@ a.mrpr-thread-menu-item:is(:hover, :focus-visible, :active) .mrpr-details-title 
   border-block-start-color: var(--pr-border);
   border-radius: 0;
 }
-/* The pull request the open panel shows, ringed in the primary. */
-/* After the highlight and as specific, so its rim stays a ring of the primary under the pointer. */
+/* The pull request the open panel shows, softly tinted even when focus is elsewhere. */
 button.mrpr-thread-menu-item[aria-current='true'] {
-  border-color: var(--pr-primary);
-  box-shadow: 0 0 0 1px var(--pr-primary);
+  --mrpr-selected-tint: 12%;
+  --mrpr-details-tone: 30%;
+  border-color: color-mix(in srgb, var(--pr-primary) 26%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--pr-primary) calc(var(--mrpr-selected-tint) + var(--mrpr-selected-boost, 0%)),
+    transparent
+  );
+  color: var(--pr-on-primary-container);
+  box-shadow: none;
+}
+/* On light surfaces, use the selection's foreground for the 12px tone mixes so they
+   stay legible over the stronger hover and pressed tints. */
+:where(:root:not([data-theme-kind='dark'])) button.mrpr-thread-menu-item[aria-current='true'] {
+  --pr-fg: var(--pr-on-primary-container);
+}
+:root[data-theme-kind='dark'] button.mrpr-thread-menu-item[aria-current='true'] {
+  --mrpr-selected-tint: 16%;
+}
+button.mrpr-thread-menu-item[aria-current='true']:hover {
+  --mrpr-selected-boost: 2%;
+}
+button.mrpr-thread-menu-item[aria-current='true']:active {
+  --mrpr-selected-boost: 4%;
+}
+button.mrpr-thread-menu-item[aria-current='true'] .mrpr-details-title {
+  color: inherit;
+}
+@media (forced-colors: active) {
+  button.mrpr-thread-menu-item[aria-current='true'] {
+    --pr-fg: HighlightText;
+    --pr-on-primary-container: HighlightText;
+    --mrpr-details-tone: 0%;
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+  }
+  /* State, checks, and diff tones need the highlight foreground too. */
+  button.mrpr-thread-menu-item[aria-current='true'] * {
+    color: HighlightText;
+  }
+  button.mrpr-thread-menu-item:focus-visible,
+  a.mrpr-thread-menu-item:focus-visible {
+    outline-color: Highlight;
+  }
 }
 .mrpr-thread-menu-item > .mrpr-details-pull-request,
 .mrpr-thread-menu-item > .mrpr-details-worktree {
@@ -3116,20 +3180,27 @@ button.mrpr-thread-menu-item[aria-current='true'] {
 }
 
 .mrpr-compact-search {
-  margin: 0.25rem;
+  padding: 0.25rem;
+}
+.mrpr-thread-menu .mrpr-compact-search,
+.mrpr-linked-menu .mrpr-compact-search {
+  padding: 0.5rem 0.5rem 0.25rem;
 }
 .mrpr-linked {
   inline-size: 100%;
 }
 .mrpr-linked-menu.mrpr-linked-menu {
   inline-size: min(21rem, calc(100vw - 1rem));
-  padding: 0.25rem;
+  padding: 0;
 }
 .mrpr-linked-scroll {
   max-block-size: 13rem;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0.125rem;
+}
+.mrpr-linked-menu .mrpr-linked-scroll {
+  padding: 0.25rem 0.375rem 0.375rem;
 }
 .mrpr-linked-label {
   display: block;
@@ -3258,10 +3329,10 @@ button.mrpr-thread-menu-item[aria-current='true'] {
 .mrpr-repo-panel {
   box-sizing: border-box;
   display: grid;
-  gap: 0.25rem;
+  gap: 0.375rem;
   min-inline-size: min(14rem, calc(100vw - 2rem));
   max-inline-size: min(22rem, calc(100vw - 2rem));
-  padding: 0.375rem;
+  padding: 0.5rem;
 }
 .mrpr-repo-panel > button {
   justify-self: start;
@@ -3300,8 +3371,7 @@ button.mrpr-thread-menu-item[aria-current='true'] {
   margin-inline-start: auto;
   color: var(--pr-muted);
 }
-.mrpr-pr-row,
-.mrpr-session-row {
+.mrpr-pr-row {
   display: grid;
   box-sizing: border-box;
   inline-size: 100%;
@@ -3316,14 +3386,21 @@ button.mrpr-thread-menu-item[aria-current='true'] {
   text-align: start;
   cursor: pointer;
 }
-.mrpr-pr-row + .mrpr-pr-row,
-.mrpr-session-row + :is(.mrpr-session-row, .mrpr-button),
-.mrpr-session-scroll > .mrpr-button + .mrpr-session-row {
+.mrpr-pr-row + .mrpr-pr-row {
   margin-block-start: 0.375rem;
 }
-.mrpr-pr-row:hover,
-.mrpr-session-row:hover {
+.mrpr-pr-row:hover {
   background: var(--pr-hover);
+}
+.mrpr-pr-row-title {
+  display: -webkit-box;
+  min-inline-size: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 .mrpr-pr-line,
 .mrpr-pr-ref {
@@ -3367,10 +3444,65 @@ button.mrpr-thread-menu-item[aria-current='true'] {
   flex-wrap: wrap;
 }
 .mrpr-session-scroll {
-  /* Fit three cards with previews at desktop heights without crowding out the PR tabs. */
+  /* Fit three rows with previews at desktop heights without crowding out the PR tabs. */
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
   max-block-size: min(18rem, 36dvh);
   overflow: auto;
   padding: 0.125rem;
+}
+.mrpr-session-row {
+  position: relative;
+  display: grid;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  gap: 0.25rem;
+  padding: 0.5rem 0.625rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: start;
+  cursor: pointer;
+}
+.mrpr-session-row + .mrpr-session-row::before {
+  position: absolute;
+  /* Center the hairline in the scroll grid's 0.25rem gap. */
+  inset-block-start: calc(-0.125rem - 0.5px);
+  inset-inline: 0.625rem;
+  block-size: 1px;
+  background: color-mix(in srgb, var(--pr-border) 70%, transparent);
+  pointer-events: none;
+  content: '';
+}
+.mrpr-session-row:is(:hover, :focus-visible) + .mrpr-session-row::before,
+.mrpr-session-row + .mrpr-session-row:is(:hover, :focus-visible)::before {
+  opacity: 0;
+}
+.mrpr-session-row:hover {
+  background: color-mix(in srgb, var(--pr-hover) 78%, transparent);
+}
+.mrpr-session-row:focus-visible {
+  outline: 2px solid var(--pr-primary);
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .mrpr-session-row + .mrpr-session-row::before {
+    background: ButtonBorder;
+    forced-color-adjust: none;
+  }
+  .mrpr-session-row:hover {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+  .mrpr-session-row:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 .mrpr-session-row > .mrpr-status {
   margin-block-start: 0; /* The row's grid gap already spaces the preview and metadata. */
@@ -3419,9 +3551,6 @@ button.mrpr-thread-menu-item[aria-current='true'] {
   font-size: 0.75rem;
   font-weight: 600;
   color: color-mix(in srgb, var(--pr-fg) 82%, transparent);
-}
-.mrpr-session-actions {
-  margin-block-start: 0.375rem;
 }
 .mrpr-session-form .mrpr-status {
   margin-block: 0;

@@ -82,11 +82,7 @@ function link(
     }
   );
 }
-async function setup(
-  client = testMatrixClient(),
-  screenSize: 'Desktop' | 'Mobile' = 'Desktop',
-  pullRequest = ref
-) {
+async function setup(client = testMatrixClient(), screenSize: 'Desktop' | 'Mobile' = 'Desktop') {
   const send = vi.spyOn(client, 'sendTextMessage').mockResolvedValue({ event_id: ROOT_ID });
   const state = vi
     .spyOn(client, 'sendStateEvent')
@@ -100,7 +96,7 @@ async function setup(
         </button>
         {open && (
           <NewSessionDialog
-            pullRequest={pullRequest}
+            pullRequest={ref}
             title="Tune the controller"
             onClose={() => setOpen(false)}
           />
@@ -116,10 +112,18 @@ async function setup(
   });
   const trigger = view.getByRole('button', { name: 'Launch' });
   trigger.focus();
-  await click(trigger);
+  const focusHistory: (EventTarget | null)[] = [];
+  const recordFocus = (event: FocusEvent) => focusHistory.push(event.target);
+  document.addEventListener('focusin', recordFocus);
+  try {
+    await click(trigger);
+  } finally {
+    document.removeEventListener('focusin', recordFocus);
+  }
   return {
     view,
     trigger,
+    focusHistory,
     send,
     state,
     prompt: view.getByRole('textbox', { name: 'Prompt' }),
@@ -130,16 +134,34 @@ async function setup(
 beforeEach(() => navigate.mockClear());
 
 describe('New session dialog', () => {
-  it('uses the same title for the wrapping heading and the dialog name', async () => {
-    const pullRequest = { ...ref, repo: 'widgets'.repeat(12) };
-    const { view, prompt } = await setup(testMatrixClient(), 'Desktop', pullRequest);
-    const name = `New session on acme/${pullRequest.repo} #42`;
-    expect(view.getByRole('dialog', { name })).toBeTruthy();
-    expect(view.getByRole('heading', { name, level: 2 }).matches('.mrpr-session-title')).toBe(true);
-    const submit = view.getByRole('button', { name: 'Start session' });
-    expect(submit.closest('form')).toBeNull();
-    expect(submit).toHaveProperty('form', prompt.closest('form'));
-  });
+  it.each(['Desktop', 'Mobile'] as const)(
+    'renders the heading, close button and footer actions on %s',
+    async (screenSize) => {
+      const client = testMatrixClient();
+      room(client, 'workshop', 'Workshop');
+      const { view, prompt, focusHistory } = await setup(client, screenSize);
+      const name = 'New session on acme/widgets #42';
+      const dialog = view.getByRole('dialog', { name });
+      const heading = view.getByRole('heading', { name, level: 2 });
+      expect(dialog.contains(heading)).toBe(true);
+      expect(heading.classList.contains('mrpr-session-title')).toBe(true);
+      const close = view.getByRole('button', { name: 'Close' });
+      const form = prompt.closest('form');
+      const submit = view.getByRole('button', { name: 'Start session' });
+      expect(submit.closest('form')).toBeNull();
+      expect(submit).toHaveProperty('form', form);
+      expect(view.getByRole('button', { name: 'Cancel' }).closest('form')).toBeNull();
+      if (screenSize === 'Desktop') {
+        expect(document.activeElement).toBe(prompt);
+        expect(focusHistory).toContain(prompt);
+        expect(focusHistory).not.toContain(close);
+      } else {
+        await vi.waitFor(() => expect(document.activeElement).toBe(dialog));
+      }
+      await click(close);
+      expect(view.queryByRole('dialog')).toBeNull();
+    }
+  );
 
   it('opens the room picker when its visible label is clicked', async () => {
     const client = testMatrixClient();
@@ -253,11 +275,7 @@ describe('New session dialog', () => {
     const client = testMatrixClient();
     const target = room(client, 'zephyr', 'Zephyr', { canLink: false });
     const { view, send, state, prompt } = await setup(client, 'Mobile');
-    const form = prompt.closest('form');
-    expect(form).not.toBeNull();
     const start = view.getByRole('button', { name: 'Start session' });
-    expect(start.closest('form')).toBe(form);
-    expect(view.getByRole('button', { name: 'Cancel' }).closest('form')).toBe(form);
     expect(view.getByText('The PR link will be shared in the message.')).toBeTruthy();
     const body = `What changed in ${url}?`;
     await type(prompt, body);
@@ -454,14 +472,22 @@ describe('New session dialog', () => {
     expect(navigate).toHaveBeenCalledOnce();
   });
 
-  it('explains why sending is disabled and restores launcher focus after Escape', async () => {
-    const { view, trigger } = await setup();
+  it('focuses the dialog when sending is disabled, keeps Close in the tab loop and restores focus', async () => {
+    const { view, trigger, focusHistory } = await setup();
     expect(view.getByText('No joined rooms where you can send messages.')).toBeTruthy();
     expect(
       (view.getByRole('button', { name: 'Start session' }) as HTMLButtonElement).disabled
     ).toBe(true);
+    const dialog = view.getByRole('dialog');
+    expect(document.activeElement).toBe(dialog);
     const close = view.getByRole('button', { name: 'Close' });
-    await vi.waitFor(() => expect(document.activeElement).toBe(close));
+    expect(focusHistory).toContain(dialog);
+    expect(focusHistory).not.toContain(close);
+    // jsdom has no native Tab behavior; verify the trap wraps from the last control.
+    const cancel = view.getByRole('button', { name: 'Cancel' });
+    cancel.focus();
+    await key(cancel, 'Tab', { cancelable: true });
+    expect(document.activeElement).toBe(close);
     await key(close, 'Escape');
     expect(view.queryByRole('dialog')).toBeNull();
     await vi.waitFor(() => expect(document.activeElement).toBe(trigger));

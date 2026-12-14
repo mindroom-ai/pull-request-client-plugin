@@ -1,4 +1,12 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { usePluginTranslation } from '@mindroom/client-sdk/core';
 import { useMatrixClient } from '@mindroom/client-sdk/matrix';
 import { useThreadStatuses } from '@mindroom/client-sdk/room';
@@ -140,16 +148,20 @@ export function NewSessionDialog({
   const formId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const screenSize = useScreenSize();
-  // Match FormSheet's mount-time choice so resizing can't move the actions or steal focus.
-  const [phone] = useState(screenSize === 'Mobile');
-  // Let the kit focus the close button (or the sheet on phones, without opening the keyboard).
-  const [focusPrompt] = useState(!phone && rooms.length > 0);
-  useEffect(() => {
-    if (!focusPrompt) return undefined;
-    // Wait for the modal to capture the launcher before putting focus on the prompt.
-    const frame = requestAnimationFrame(() => field.current?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, [focusPrompt]);
+  // Like FormSheet, choose on open. On phones the sheet focuses itself, not the keyboard.
+  const [initialFocus] = useState(
+    screenSize === 'Mobile' ? 'sheet' : rooms.length > 0 ? 'prompt' : 'dialog'
+  );
+  useLayoutEffect(() => {
+    if (initialFocus === 'sheet') return;
+    // The modal's trap has captured the launcher but defers its initial focus. Focus inside
+    // it before paint so it never puts focus on Close just to move it again.
+    const target =
+      initialFocus === 'prompt'
+        ? field.current
+        : field.current?.closest<HTMLElement>('[role="dialog"]');
+    target?.focus({ preventScroll: true });
+  }, [initialFocus]);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -224,7 +236,7 @@ export function NewSessionDialog({
       closeLabel={t('newSession.close')}
       onClose={onClose}
       busy={sending}
-      footer={phone ? undefined : actions}
+      footer={actions}
     >
       <form
         id={formId}
@@ -288,8 +300,6 @@ export function NewSessionDialog({
         {selectedRoom && !canLink(selectedRoom, client.getSafeUserId()) && (
           <p className="mrpr-status">{t('newSession.messageLinkOnly')}</p>
         )}
-        {/* On phones the actions scroll with the fields, above the on-screen keyboard. */}
-        {phone && <div className="mrpr-session-actions">{actions}</div>}
       </form>
     </FormSheet>
   );

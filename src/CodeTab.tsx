@@ -1154,6 +1154,8 @@ export function CodeTab({
     [themeKind, prefs.diffStyle, prefs.wrap, canLoadDiffFiles, loadDiffFiles]
   );
 
+  const showCommitCut = truncatedCommits !== undefined && truncatedCommits > 0;
+  const showReviewCommentCut = truncatedReviewComments !== undefined && truncatedReviewComments > 0;
   return (
     <div ref={rootRef} className="mrpr-root mrpr-code" style={pluginRootStyle()}>
       <div className="mrpr-code-toolbar">
@@ -1300,8 +1302,8 @@ export function CodeTab({
       {/* A list that did not load leaves the diffs whole; it says so, with a retry, above them. */}
       {commits.status === 'error' ||
       threads.status === 'error' ||
-      truncatedReviewComments !== undefined ||
-      truncatedCommits !== undefined ||
+      showReviewCommentCut ||
+      showCommitCut ||
       expandFailurePath !== null ? (
         <div className="mrpr-code-notices">
           {commits.status === 'error' ? (
@@ -1310,13 +1312,13 @@ export function CodeTab({
           {threads.status === 'error' ? (
             <GitHubErrorState compact error={threads.error} onRetry={threads.retry} />
           ) : null}
-          {truncatedReviewComments !== undefined ? (
+          {showReviewCommentCut ? (
             <TruncatedNote
               label={t('truncated.reviewComments', { count: truncatedReviewComments })}
               href={pullRequestUrl(pullRequest)}
             />
           ) : null}
-          {truncatedCommits !== undefined ? (
+          {showCommitCut ? (
             <TruncatedNote
               label={t('truncated.commits', { count: truncatedCommits })}
               href={`${pullRequestUrl(pullRequest)}/commits`}

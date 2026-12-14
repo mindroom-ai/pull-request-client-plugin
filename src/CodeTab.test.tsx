@@ -2581,6 +2581,16 @@ describe('CodeTab', () => {
     expect(tab.getByRole('button', { name: /^Diff scope:/ })).toBeTruthy();
   });
 
+  it('renders no notices or notice container for empty truncated lists', async () => {
+    const tab = await show({
+      commits: loaded([]),
+      truncatedCommits: 0,
+      truncatedReviewComments: 0,
+    });
+    expect(tab.queryAllByRole('link', { name: /Showing the first 0/ })).toHaveLength(0);
+    expect(tab.container.querySelector('.mrpr-code-notices')).toBeNull();
+  });
+
   describe('line distribution', () => {
     const DIST_FILES: PullRequestFile[] = [
       file({ path: 'src/workers/pool.ts', additions: 120, deletions: 20 }),

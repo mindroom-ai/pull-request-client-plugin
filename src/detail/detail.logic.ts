@@ -295,11 +295,11 @@ export function filterConversationItems(
 }
 
 /**
- * Whether the pull request's commits came only in part: GitHub lists 250 at most without saying
- * so, which fewer commits than the pull request counts shows.
+ * Whether some, but not all, of the pull request's commits arrived. GitHub may cap the list at
+ * 250 without marking it truncated, so compare it with the pull request's commit count too.
  */
 export const commitsCut = (commits: Paged<Commit>, commitCount: number): boolean =>
-  commits.truncated || commits.items.length < commitCount;
+  commits.items.length > 0 && (commits.truncated || commits.items.length < commitCount);
 
 export type TimelineEvent =
   | { kind: 'opened' | 'merged' | 'closed'; at: string; actor: Actor | null }

@@ -236,6 +236,7 @@ export const en = {
     deleteTitle: 'Delete branch {{branch}}?',
     deleteBody:
       'This deletes {{branch}} from {{repo}} on GitHub. Local branches and worktrees are not changed.',
+    closeDialog: 'Close',
     cancel: 'Cancel',
     done: {
       merge: 'Pull request merged',

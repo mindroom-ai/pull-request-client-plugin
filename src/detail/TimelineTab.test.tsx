@@ -330,6 +330,14 @@ describe('TimelineTab', () => {
     expect(view.queryByText(/Showing the first/)).toBeNull();
   });
 
+  it('omits notices for empty lists even if commits are expected or GitHub cut a list short', async () => {
+    // Full pages with no usable records mark the review-comment list as truncated.
+    serve({ commits: [], reviewComments: Array.from({ length: 100 }, () => null) });
+    const view = await show({ pullRequest: pull({ commitCount: 300 }) });
+    await vi.waitFor(() => expect(view.queryByText('Loading timeline')).toBeNull());
+    expect(view.queryAllByRole('link', { name: /Showing the first 0/ })).toHaveLength(0);
+  });
+
   it('a failing query shows its error with Retry while the others still show', async () => {
     serve({
       commits: respond({ message: 'boom' }, 500),

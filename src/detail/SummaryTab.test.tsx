@@ -639,6 +639,15 @@ describe('SummaryTab', () => {
     });
   });
 
+  it('omits truncation notices when none of the fetched records are usable', async () => {
+    // Full pages hit the pagination limit, but null records are discarded.
+    const fullPage = Array.from({ length: 100 }, () => null);
+    serve({ reviews: fullPage, comments: fullPage, reviewComments: fullPage });
+    const view = await show();
+    expect(await view.findByText('No comments yet.')).toBeTruthy();
+    expect(view.queryAllByRole('link', { name: /Showing the first 0/ })).toHaveLength(0);
+  });
+
   it('a failing reviews query shows its error state and the comments still render', async () => {
     serve({
       reviews: respond({}, 404),

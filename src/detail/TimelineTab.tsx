@@ -317,7 +317,10 @@ export function TimelineTab({
       ['comments', comments.data, comments.data?.truncated],
       ['reviewComments', reviewComments.data, reviewComments.data?.truncated],
     ] as const
-  ).flatMap(([list, data, isCut]) => (data && isCut ? [{ list, count: data.items.length }] : []));
+  ).flatMap(([list, data, isCut]) => {
+    const count = data?.items.length ?? 0;
+    return isCut && count > 0 ? [{ list, count }] : [];
+  });
 
   return (
     <div className="mrpr-timeline-tab">
