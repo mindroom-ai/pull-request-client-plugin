@@ -3445,6 +3445,7 @@ button.mrpr-thread-menu-item[aria-current='true'] .mrpr-details-title {
   padding: 0.125rem;
 }
 .mrpr-session-row {
+  position: relative;
   display: grid;
   box-sizing: border-box;
   inline-size: 100%;
@@ -3460,6 +3461,20 @@ button.mrpr-thread-menu-item[aria-current='true'] .mrpr-details-title {
   text-align: start;
   cursor: pointer;
 }
+.mrpr-session-row + .mrpr-session-row::before {
+  position: absolute;
+  /* Center the hairline in the scroll grid's 0.25rem gap. */
+  inset-block-start: calc(-0.125rem - 0.5px);
+  inset-inline: 0.625rem;
+  block-size: 1px;
+  background: color-mix(in srgb, var(--pr-border) 70%, transparent);
+  pointer-events: none;
+  content: '';
+}
+.mrpr-session-row:is(:hover, :focus-visible) + .mrpr-session-row::before,
+.mrpr-session-row + .mrpr-session-row:is(:hover, :focus-visible)::before {
+  opacity: 0;
+}
 .mrpr-session-row:hover {
   background: color-mix(in srgb, var(--pr-hover) 78%, transparent);
 }
@@ -3468,6 +3483,10 @@ button.mrpr-thread-menu-item[aria-current='true'] .mrpr-details-title {
   outline-offset: -2px;
 }
 @media (forced-colors: active) {
+  .mrpr-session-row + .mrpr-session-row::before {
+    background: ButtonBorder;
+    forced-color-adjust: none;
+  }
   .mrpr-session-row:hover {
     outline: 1px solid ButtonText;
     outline-offset: -1px;
