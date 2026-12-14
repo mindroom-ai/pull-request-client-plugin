@@ -991,7 +991,7 @@ export function CodeTab({
                   rel="noopener noreferrer"
                   className="mrpr-link mrpr-inline-link"
                 >
-                  <GitHubMark aria-hidden className="mrpr-icon" />
+                  <GitHubMark className="mrpr-icon" />
                   {t('openOnGitHub')}
                 </a>
               </span>
