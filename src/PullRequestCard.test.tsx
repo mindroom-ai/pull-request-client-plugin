@@ -5,6 +5,7 @@ import { act } from './testing/act';
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import plugin from './index';
+import { GITHUB_MARK_PATH } from './presentation';
 import {
   addTestRoom,
   emptyMatrixClient,
@@ -394,7 +395,10 @@ describe('PullRequestCard', () => {
     const writeText = vi.fn(async () => undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     const view = await show();
-    await click(await view.findByText('Open on GitHub'));
+    const action = await view.findByText('Open on GitHub');
+    const paths = action.closest('button')?.querySelectorAll('svg path');
+    expect(Array.from(paths ?? [], (path) => path.getAttribute('d'))).toEqual([GITHUB_MARK_PATH]);
+    await click(action);
     expect(open).toHaveBeenCalledWith(HREF, '_blank', 'noopener,noreferrer');
     await click(view.getByText('Copy link'));
     expect(writeText).toHaveBeenCalledWith(HREF);

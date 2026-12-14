@@ -14,6 +14,7 @@ import { MenuEntry, MenuGroup } from '@mindroom/client-sdk/ui';
 import { parsePullRequestUrl } from './github';
 import { GitHubErrorState } from './GitHubErrorState';
 import {
+  GitHubIcon,
   PullRequestActorAvatar,
   PullRequestDiffStat,
   PullRequestMetaLine,
@@ -166,7 +167,7 @@ function Card({ href, roomId, close, hover }: MessageLinkHoverCardProps & { hove
       <MenuGroup>
         <MenuEntry
           label={t('openOnGitHub')}
-          icon={Icons.External}
+          icon={GitHubIcon}
           onSelect={() => {
             window.open(href, '_blank', 'noopener,noreferrer');
             close?.();

@@ -102,7 +102,7 @@ import {
   type PullRequestRef,
 } from './github';
 import { GitHubErrorState } from './GitHubErrorState';
-import { PullRequestDiffStat, PullRequestMetaLine } from './presentation';
+import { GitHubMark, PullRequestDiffStat, PullRequestMetaLine } from './presentation';
 import { loadDiffBlob, useCommitFiles } from './queries';
 import type { ReviewThread } from './reviewThreads';
 import { pluginRootStyle } from './theme';
@@ -985,7 +985,13 @@ export function CodeTab({
               </span>
               <span className="mrpr-meta">
                 <span>{t('noDiff')}</span>
-                <a href={file.url} target="_blank" rel="noopener noreferrer" className="mrpr-link">
+                <a
+                  href={file.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mrpr-link mrpr-inline-link"
+                >
+                  <GitHubMark aria-hidden className="mrpr-icon" />
                   {t('openOnGitHub')}
                 </a>
               </span>

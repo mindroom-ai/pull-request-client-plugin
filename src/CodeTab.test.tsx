@@ -13,6 +13,7 @@ import {
   type ReviewComment,
 } from './github';
 import plugin from './index';
+import { GITHUB_MARK_PATH } from './presentation';
 import type { ReviewThread } from './reviewThreads';
 import { CodeTab, resetDiffWorkerPool, type ListState } from './CodeTab';
 import type { WorkerPoolManager } from '@pierre/diffs/worker';
@@ -1228,6 +1229,9 @@ describe('CodeTab', () => {
     const link = row?.querySelector('a');
     expect(link?.getAttribute('href')).toBe(FILES_URL);
     expect(link?.textContent).toBe('Open on GitHub');
+    const paths = link?.querySelectorAll('svg path');
+    expect(Array.from(paths ?? [], (path) => path.getAttribute('d'))).toEqual([GITHUB_MARK_PATH]);
+    expect(link?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(tab.getAllByText('No diff to show')).toHaveLength(1);
   });
 
