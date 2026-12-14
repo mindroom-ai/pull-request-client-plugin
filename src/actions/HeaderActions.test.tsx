@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { FocusTrap } from 'focus-trap-react';
+import type { ComponentProps } from 'react';
 import { act } from '../testing/act';
 import { MindroomServerError } from '@mindroom/client-sdk/server';
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
@@ -16,9 +18,19 @@ import {
   type ActionResult,
 } from './usePullRequestActions';
 
-vi.mock('focus-trap-react', async () => {
+vi.mock('focus-trap-react', async (original) => {
   const { FocusTrapStandIn } = await import('../testing/focusTrapStandIn');
-  return { default: FocusTrapStandIn, FocusTrap: FocusTrapStandIn };
+  const { FocusTrap: RealTrap } = await original<{ FocusTrap: typeof FocusTrap }>();
+  return {
+    default: FocusTrapStandIn,
+    // Use the real ModalLayer trap; jsdom cannot report layout boxes for tabbable controls.
+    FocusTrap: ({ focusTrapOptions, ...props }: ComponentProps<typeof FocusTrap>) => (
+      <RealTrap
+        {...props}
+        focusTrapOptions={{ ...focusTrapOptions, tabbableOptions: { displayCheck: 'none' } }}
+      />
+    ),
+  };
 });
 
 const STORAGE = 'mindroom.plugin:%40plugin-tester%3Aexample.org/pull-requests/';
@@ -539,6 +551,22 @@ describe('HeaderActions', () => {
     await waitUntil(() => expect(view.queryByText('Delete branch')).toBeNull());
   });
 
+  it('focuses the confirmation itself, puts Delete before Cancel and lets Close dismiss it', async () => {
+    const view = await show(merged);
+    await openMenu(view);
+    await click(await view.findByRole('menuitem', { name: 'Delete branch' }));
+    const dialog = view.getByRole('dialog', { name: 'Delete branch feature?' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(dialog));
+    const close = view.getByRole('button', { name: 'Close' });
+    const confirm = view.getByRole('button', { name: 'Delete branch' });
+    const cancel = view.getByRole('button', { name: 'Cancel' });
+    expect([...dialog.querySelectorAll('button')]).toEqual([close, confirm, cancel]);
+    await click(close);
+    expect(view.queryByRole('dialog')).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(moreActions(view)));
+    expect(writes()).toEqual([]);
+  });
+
   it.each([
     ['is gone', null],
     ['got commits since the pull request', 'newer'],
@@ -560,7 +588,7 @@ describe('HeaderActions', () => {
     await openMenu(view);
     await click(await view.findByRole('menuitem', { name: 'Delete branch' }));
     headBranch = 'newer';
-    await click(view.getByRole('dialog').querySelector<HTMLButtonElement>('button:last-of-type')!);
+    await click(view.getByRole('button', { name: 'Delete branch' }));
     await waitUntil(() =>
       expect(view.getByRole('status').textContent).toContain(
         'Could not delete this branch The branch has new commits since this pull request, so it was not deleted.'
@@ -576,7 +604,7 @@ describe('HeaderActions', () => {
     await openMenu(view);
     await click(await view.findByRole('menuitem', { name: 'Delete branch' }));
     stateNow = 'OPEN';
-    await click(view.getByRole('dialog').querySelector<HTMLButtonElement>('button:last-of-type')!);
+    await click(view.getByRole('button', { name: 'Delete branch' }));
     await waitUntil(() =>
       expect(view.getByRole('status').textContent).toContain(
         'Could not delete this branch This pull request is open again, so its branch was not deleted.'

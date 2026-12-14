@@ -22,6 +22,8 @@ import { usePluginTranslation } from '@mindroom/client-sdk/core';
 import {
   Button,
   Dialog,
+  DialogCloseButton,
+  Header,
   IconButton,
   IconTooltip,
   Menu,
@@ -679,28 +681,43 @@ function DeleteBranchDialog({
   const t = usePluginTranslation('pull-requests');
   const titleId = useId();
   const bodyId = useId();
+  const shellRef = useRef<HTMLDivElement>(null);
   return (
     <ModalLayer
       aria-labelledby={titleId}
       aria-describedby={bodyId}
-      focus={{ setReturnFocus: returnFocus }}
+      // Announce the question without making Enter or Space activate an action.
+      focus={{
+        initialFocus: () => shellRef.current?.closest<HTMLElement>('[role="dialog"]') ?? false,
+        setReturnFocus: returnFocus,
+      }}
       onClose={onCancel}
     >
-      <Dialog className="mrpr-branch-confirm">
-        <Text as="h2" size="H4" id={titleId}>
-          {t('actions.deleteTitle', { branch })}
-        </Text>
-        <Text as="p" size="T300" id={bodyId}>
-          {t('actions.deleteBody', { branch, repo: repository })}
-        </Text>
-        <SheetActions>
-          <Button tone="neutral" onClick={onCancel}>
-            {t('actions.cancel')}
-          </Button>
-          <Button tone="critical" onClick={onConfirm}>
-            {t('actions.deleteBranch')}
-          </Button>
-        </SheetActions>
+      <Dialog ref={shellRef} className="mrpr-root mrpr-branch-confirm" style={pluginRootStyle()}>
+        <Header size="500" className="mrpr-branch-confirm-header">
+          <Text as="h2" size="H4" id={titleId} className="mrpr-branch-confirm-title">
+            {t('actions.deleteTitle', { branch })}
+          </Text>
+          <DialogCloseButton label={t('actions.closeDialog')} onClick={onCancel} />
+        </Header>
+        <div className="mrpr-branch-confirm-body">
+          <Text as="p" size="T300" id={bodyId} priority="400">
+            {t('actions.deleteBody', { branch, repo: repository })}
+          </Text>
+          <SheetActions layout="stacked">
+            <Button
+              tone="critical"
+              fill="Solid"
+              className="mrpr-confirm-critical"
+              onClick={onConfirm}
+            >
+              {t('actions.deleteBranch')}
+            </Button>
+            <Button tone="neutral" onClick={onCancel}>
+              {t('actions.cancel')}
+            </Button>
+          </SheetActions>
+        </div>
       </Dialog>
     </ModalLayer>
   );

@@ -971,6 +971,21 @@ describe('PullRequestPanel', () => {
       expect(view.getByTestId('code-truncated-commits').textContent).toBe('whole');
     });
 
+    it.each([
+      ['no records returned', 300, []],
+      ['truncated pages with no usable records', 0, Array.from({ length: 100 }, () => null)],
+    ] as const)(
+      'sends no truncated commit count to Code with %s',
+      async (_name, commits, items) => {
+        serve(withHead({ commits }), { commits: [...items] });
+        const view = await show();
+        await view.findByText('Add pull request cards');
+        await click(view.getByRole('tab', { name: 'Code' }));
+        await waitUntil(() => expect(view.getByTestId('code-commits').textContent).toBe(''));
+        expect(view.getByTestId('code-truncated-commits').textContent).toBe('whole');
+      }
+    );
+
     it('reads the reviews for the Summary tab, and the files only for the Code tab', async () => {
       serve(withHead());
       const view = await show();

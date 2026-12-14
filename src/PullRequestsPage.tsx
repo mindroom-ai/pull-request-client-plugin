@@ -141,7 +141,7 @@ function PRListCard({
         </span>
         {pr && <PullRequestDiffStat additions={pr.additions} deletions={pr.deletions} />}
       </span>
-      <strong className="mrpr-truncate" title={pr?.title || reference}>
+      <strong className="mrpr-pr-row-title" title={pr?.title || reference}>
         {pr?.title || reference}
       </strong>
       <span className="mrpr-pr-line mrpr-status">
