@@ -2354,6 +2354,11 @@ button.mrpr-thread-menu-item[aria-current='true'] {
   color: var(--pr-on-primary-container);
   box-shadow: none;
 }
+/* On light surfaces, use the selection's foreground for the 12px tone mixes so they
+   stay legible over the stronger hover and pressed tints. */
+:where(:root:not([data-theme-kind='dark'])) button.mrpr-thread-menu-item[aria-current='true'] {
+  --pr-fg: var(--pr-on-primary-container);
+}
 :root[data-theme-kind='dark'] button.mrpr-thread-menu-item[aria-current='true'] {
   --mrpr-selected-tint: 16%;
 }
