@@ -232,6 +232,7 @@ export function NewSessionDialog({
     <FormSheet
       placement="modal"
       title={sessionTitle}
+      headerContent={<h2 className="mrpr-session-title">{sessionTitle}</h2>}
       closeLabel={t('newSession.close')}
       onClose={onClose}
       busy={sending}

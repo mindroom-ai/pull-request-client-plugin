@@ -112,10 +112,18 @@ async function setup(client = testMatrixClient(), screenSize: 'Desktop' | 'Mobil
   });
   const trigger = view.getByRole('button', { name: 'Launch' });
   trigger.focus();
-  await click(trigger);
+  const focusHistory: (EventTarget | null)[] = [];
+  const recordFocus = (event: FocusEvent) => focusHistory.push(event.target);
+  document.addEventListener('focusin', recordFocus);
+  try {
+    await click(trigger);
+  } finally {
+    document.removeEventListener('focusin', recordFocus);
+  }
   return {
     view,
     trigger,
+    focusHistory,
     send,
     state,
     prompt: view.getByRole('textbox', { name: 'Prompt' }),
@@ -131,18 +139,25 @@ describe('New session dialog', () => {
     async (screenSize) => {
       const client = testMatrixClient();
       room(client, 'workshop', 'Workshop');
-      const { view, prompt } = await setup(client, screenSize);
+      const { view, prompt, focusHistory } = await setup(client, screenSize);
       const name = 'New session on acme/widgets #42';
       const dialog = view.getByRole('dialog', { name });
-      expect(dialog.contains(view.getByRole('heading', { name, level: 2 }))).toBe(true);
+      const heading = view.getByRole('heading', { name, level: 2 });
+      expect(dialog.contains(heading)).toBe(true);
+      expect(heading.classList.contains('mrpr-session-title')).toBe(true);
       const close = view.getByRole('button', { name: 'Close' });
       const form = prompt.closest('form');
       const submit = view.getByRole('button', { name: 'Start session' });
       expect(submit.closest('form')).toBeNull();
       expect(submit).toHaveProperty('form', form);
       expect(view.getByRole('button', { name: 'Cancel' }).closest('form')).toBeNull();
-      // Focus is already correct on opening, without a frame on the close button.
-      expect(document.activeElement).toBe(screenSize === 'Mobile' ? dialog : prompt);
+      if (screenSize === 'Desktop') {
+        expect(document.activeElement).toBe(prompt);
+        expect(focusHistory).toContain(prompt);
+        expect(focusHistory).not.toContain(close);
+      } else {
+        await vi.waitFor(() => expect(document.activeElement).toBe(dialog));
+      }
       await click(close);
       expect(view.queryByRole('dialog')).toBeNull();
     }
@@ -458,7 +473,7 @@ describe('New session dialog', () => {
   });
 
   it('focuses the dialog when sending is disabled, keeps Close in the tab loop and restores focus', async () => {
-    const { view, trigger } = await setup();
+    const { view, trigger, focusHistory } = await setup();
     expect(view.getByText('No joined rooms where you can send messages.')).toBeTruthy();
     expect(
       (view.getByRole('button', { name: 'Start session' }) as HTMLButtonElement).disabled
@@ -466,6 +481,8 @@ describe('New session dialog', () => {
     const dialog = view.getByRole('dialog');
     expect(document.activeElement).toBe(dialog);
     const close = view.getByRole('button', { name: 'Close' });
+    expect(focusHistory).toContain(dialog);
+    expect(focusHistory).not.toContain(close);
     // jsdom has no native Tab behavior; verify the trap wraps from the last control.
     const cancel = view.getByRole('button', { name: 'Cancel' });
     cancel.focus();

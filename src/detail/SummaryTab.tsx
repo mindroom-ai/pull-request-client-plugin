@@ -162,7 +162,7 @@ function ReviewersRow({
         ))}
       </span>
       {error ? <GitHubErrorState compact error={error} onRetry={retry} /> : null}
-      {reviews?.truncated ? (
+      {reviews?.truncated && reviews.items.length > 0 ? (
         <TruncatedNote
           label={t('summary.truncated', { count: reviews.items.length })}
           href={pullRequest.url}
@@ -432,13 +432,13 @@ export function SummaryTab({
             onRetry={() => void reviewComments.refetch()}
           />
         ) : null}
-        {comments.data?.truncated ? (
+        {comments.data?.truncated && comments.data.items.length > 0 ? (
           <TruncatedNote
             label={t('summary.truncated', { count: comments.data.items.length })}
             href={pullRequest.url}
           />
         ) : null}
-        {reviewComments.data?.truncated ? (
+        {reviewComments.data?.truncated && reviewComments.data.items.length > 0 ? (
           <TruncatedNote
             label={t('summary.truncated', { count: reviewComments.data.items.length })}
             href={pullRequest.url}
