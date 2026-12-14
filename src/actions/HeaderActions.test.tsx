@@ -6,6 +6,7 @@ import { renderPluginComponent } from '@mindroom/client-sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PullRequest, PullRequestRef } from '../github';
 import plugin from '../index';
+import { GITHUB_MARK_PATH } from '../presentation';
 import { pullRequestKey, usePullRequest } from '../queries';
 import { githubServer } from '../testing/mindroomServer';
 import { GitHubServerContext } from '../token';
@@ -222,6 +223,10 @@ describe('HeaderActions', () => {
     const view = await show();
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
     await onlyTheMenu(view);
+    const action = view.getByRole('menuitem', { name: 'Open on GitHub' });
+    expect(
+      Array.from(action.querySelectorAll('svg path'), (path) => path.getAttribute('d'))
+    ).toEqual([GITHUB_MARK_PATH]);
     expect(graphqlRequests()).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });

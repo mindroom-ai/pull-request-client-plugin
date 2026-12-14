@@ -38,6 +38,7 @@ import {
   type PullRequestAction,
   type PullRequestRef,
 } from '../github';
+import { GitHubIcon } from '../presentation';
 import {
   reloadPullRequest,
   repositoryKey,
@@ -425,7 +426,7 @@ export function useHeaderActions({
                   <MenuEntry
                     role="menuitem"
                     label={t('openOnGitHub')}
-                    icon={Icons.External}
+                    icon={GitHubIcon}
                     onSelect={() =>
                       choose(() => window.open(pr.url, '_blank', 'noopener,noreferrer'))
                     }

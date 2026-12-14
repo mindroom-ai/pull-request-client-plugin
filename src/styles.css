@@ -254,6 +254,14 @@
 .mrpr-link:hover {
   text-decoration: underline;
 }
+.mrpr-inline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.mrpr-inline-link .mrpr-icon {
+  flex-shrink: 0;
+}
 
 /* The Code tab: the file tree at the start beside the diffs in a panel at least 640 px wide,
    else above them. The variables are the ones the ported diff styles draw with. */
