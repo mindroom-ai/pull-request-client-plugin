@@ -257,6 +257,9 @@ const MERGED_COUNT = MENU_ORDER.length - ACTIVE_MENU_ORDER.length;
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 // The last activity, from one moment, so that answers sent apart tie and keep their link order.
 const STARTED = Date.now();
+const COMMENT_AVATAR = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#6351a5"/><circle cx="8" cy="6" r="2.5" fill="white"/><circle cx="8" cy="15" r="5" fill="white"/></svg>'
+)}`;
 const headSha = (pull: Pull) =>
   `${pull.repo === 'api' ? 'a' : 'b'}${String(pull.number).padStart(39, '0')}`;
 // The head after an update of the branch, which the checks and the comparison know as well.
@@ -398,7 +401,7 @@ const gitHubAnswer = (
       ? [
           {
             id: pull.number * 100,
-            user: gitHubUser(pull.comment.author),
+            user: { ...gitHubUser(pull.comment.author), avatar_url: COMMENT_AVATAR },
             body: pull.comment.body,
             created_at: ago(60),
             html_url: `https://github.com/acme/${pull.repo}/pull/${pull.number}#comment`,
@@ -903,6 +906,22 @@ test("a chip on a card opens the thread and its pull request; the banner's menu 
   await expect(panel(page).locator('.mrpr-panel-title')).toHaveText(sessionStore.title, {
     timeout: 30_000,
   });
+  const commentHead = panel(page)
+    .locator('.mrpr-comment-card')
+    .filter({ hasText: PULLS.sessionStore.comment.body })
+    .locator('.mrpr-comment-head');
+  await expect(commentHead.locator('img.mrpr-avatar')).toBeVisible();
+  await expect
+    .poll(() =>
+      commentHead.evaluate((head) => {
+        const centerY = (selector: string) => {
+          const { top, bottom } = head.querySelector(selector)!.getBoundingClientRect();
+          return (top + bottom) / 2;
+        };
+        return Math.abs(centerY('.mrpr-actor-login') - centerY('.mrpr-time-link'));
+      })
+    )
+    .toBeLessThan(1);
 
   // In the thread's banner, one button whose menu lists its pull requests, the panel's current.
   await expect(prButton(page)).toHaveAttribute('aria-label', 'Pull requests (2): Open');
