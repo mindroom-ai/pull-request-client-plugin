@@ -46,6 +46,7 @@ async function show() {
   const read = () => parseDiffNotes(raw);
   function Holder() {
     const [notes, setNotes] = useState(read);
+    const [pending, setPending] = useState(false);
     const store = createDiffNoteStore(
       {
         getItem: () => raw,
@@ -65,6 +66,9 @@ async function show() {
         notes={notes}
         offDiff={notes}
         store={store}
+        editing={false}
+        pending={pending}
+        onPendingChange={setPending}
         hasLinkedThreads
         onEdit={() => {}}
         onRemove={() => {}}

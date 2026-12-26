@@ -25,9 +25,10 @@ type NoteActions = {
 export function DiffNoteAnnotation({
   note,
   offDiff,
+  editDisabled,
   onEdit,
   onRemove,
-}: NoteActions & { note: StoredDiffNote; offDiff?: boolean }) {
+}: NoteActions & { note: StoredDiffNote; offDiff?: boolean; editDisabled?: boolean }) {
   const t = usePluginTranslation('pull-requests');
   return (
     <article className="mrpr-diff-note" aria-label={t('notes.local')}>
@@ -52,7 +53,12 @@ export function DiffNoteAnnotation({
       {note.handingOff && <p className="mrpr-status">{t('notes.uncertain')}</p>}
       <div className="mrpr-note-actions">
         {!note.handingOff && (
-          <Button fill="None" size="sm" onClick={(event) => onEdit(note, event.currentTarget)}>
+          <Button
+            fill="None"
+            size="sm"
+            disabled={editDisabled}
+            onClick={(event) => onEdit(note, event.currentTarget)}
+          >
             {t('notes.edit')}
           </Button>
         )}

@@ -89,7 +89,14 @@ import {
   type DiffNoteEditorState,
 } from './diff/DiffNoteAnnotation';
 import { DiffNotesBar } from './diff/DiffNotesBar';
-import { newDiffNoteId, useDiffNotes, type DiffNote, type StoredDiffNote } from './diff/diffNotes';
+import {
+  diffNoteExcerpt,
+  newDiffNoteId,
+  useDiffNotes,
+  type DiffNote,
+  type DiffNoteRange,
+  type StoredDiffNote,
+} from './diff/diffNotes';
 import { orderDiffFiles } from './diff/fileOrder.logic';
 import { LineDistribution } from './diff/LineDistribution';
 import {
@@ -237,6 +244,7 @@ type FileHeaderState = {
   canAddNote(path: string): boolean;
   selection: CodeViewLineSelection | null;
   noteEditorOpen: boolean;
+  handoffPending: boolean;
   addNote(path: string, range: SelectedLineRange | null, opener?: HTMLElement): void;
   editNote(note: DiffNote, opener: HTMLElement): void;
   removeNote(note: StoredDiffNote): void;
@@ -354,6 +362,7 @@ function LineNotes({ notes }: { notes: StoredDiffNote[] }) {
         key={note.id}
         note={note}
         onEdit={header.editNote}
+        editDisabled={header.handoffPending}
         onRemove={header.removeNote}
       />
     ))
@@ -368,6 +377,17 @@ const renderAnnotation = (...[annotation]: CodeViewAnnotationArgs<LineGroup>) =>
     <LineNotes notes={annotation.metadata.notes} />
   </div>
 );
+
+function noteRangeFromSelection(range: SelectedLineRange): DiffNoteRange {
+  // A note has one side. Start on the first line of a cross-column gesture and let the form
+  // refine the range.
+  const end = range.endSide && range.endSide !== range.side ? range.start : range.end;
+  return {
+    side: range.side === 'deletions' ? 'LEFT' : 'RIGHT',
+    startLine: Math.min(range.start, end),
+    endLine: Math.max(range.start, end),
+  };
+}
 
 function ToolbarButton({
   label,
@@ -465,6 +485,7 @@ export function CodeTab({
   const viewed = useViewedFiles(pullRequest);
   const { notes, store } = useDiffNotes(roomId, pullRequest);
   const [draft, setDraft] = useState<DiffNoteEditorState>();
+  const [handoffPending, setHandoffPending] = useState(false);
   const [noteError, setNoteError] = useState<string>();
   const rootRef = useRef<HTMLDivElement>(null);
   const diffsRef = useRef<HTMLDivElement>(null);
@@ -840,6 +861,13 @@ export function CodeTab({
     value: CodeViewLineSelection;
   }>();
   const selection = selectionState?.scope === scope ? selectionState.value : null;
+  const noteSelection = useMemo(() => {
+    if (!selection) return null;
+    const file = shownByPath.get(selection.id);
+    return file && diffNoteExcerpt(file, noteRangeFromSelection(selection.range)) !== undefined
+      ? selection
+      : null;
+  }, [selection, shownByPath]);
   const canAddNote = useCallback(
     (path: string) => isCommitSha(activeSha) && !!shownByPath.get(path)?.hunks.length,
     [activeSha, shownByPath]
@@ -851,17 +879,13 @@ export function CodeTab({
       const firstLeft = file?.hunks.find((hunk) => hunk.deletionCount > 0);
       const first = firstRight?.additionStart ?? firstLeft?.deletionStart;
       if (!file || !isCommitSha(activeSha) || first === undefined) return;
-      const side = range
-        ? range.side === 'deletions'
-          ? 'LEFT'
-          : 'RIGHT'
-        : firstRight
-          ? 'RIGHT'
-          : 'LEFT';
-      const start = range?.start ?? first;
-      // A note always has one side. For a cross-column gesture start on its first line and let
-      // the person refine the range in the same form used by keyboard and touch.
-      const end = range && (!range.endSide || range.endSide === range.side) ? range.end : start;
+      const noteRange: DiffNoteRange = range
+        ? noteRangeFromSelection(range)
+        : { side: firstRight ? 'RIGHT' : 'LEFT', startLine: first, endLine: first };
+      if (diffNoteExcerpt(file, noteRange) === undefined) {
+        setNoteError('invalidRange');
+        return;
+      }
       setDraft(
         (current) =>
           current ?? {
@@ -871,9 +895,7 @@ export function CodeTab({
             note: {
               id: newDiffNoteId(),
               path,
-              side,
-              startLine: Math.min(start, end),
-              endLine: Math.max(start, end),
+              ...noteRange,
               commitSha: activeSha,
               viewKind,
               codeExcerpt: '',
@@ -885,10 +907,14 @@ export function CodeTab({
     },
     [shownByPath, activeSha, viewKind]
   );
-  const editNote = useCallback((note: DiffNote, opener: HTMLElement) => {
-    setDraft((current) => current ?? { note, before: note, opener });
-    setNoteError(undefined);
-  }, []);
+  const editNote = useCallback(
+    (note: DiffNote, opener: HTMLElement) => {
+      if (handoffPending) return;
+      setDraft((current) => current ?? { note, before: note, opener });
+      setNoteError(undefined);
+    },
+    [handoffPending]
+  );
   const removeNote = useCallback(
     async (note: StoredDiffNote) => {
       const result = await store.remove(note);
@@ -1040,8 +1066,9 @@ export function CodeTab({
       toggleFolded,
       foldButtons: foldButtonsRef.current,
       canAddNote,
-      selection,
+      selection: noteSelection,
       noteEditorOpen: !!draft,
+      handoffPending,
       addNote,
       editNote,
       removeNote,
@@ -1054,8 +1081,9 @@ export function CodeTab({
       collapsedOf,
       toggleFolded,
       canAddNote,
-      selection,
+      noteSelection,
       draft,
+      handoffPending,
       addNote,
       editNote,
       removeNote,
@@ -1512,6 +1540,9 @@ export function CodeTab({
         notes={notes}
         offDiff={placed.offDiffNotes}
         store={store}
+        editing={!!draft?.before}
+        pending={handoffPending}
+        onPendingChange={setHandoffPending}
         hasLinkedThreads={hasLinkedThreads}
         onEdit={editNote}
         onRemove={removeNote}

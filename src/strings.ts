@@ -98,7 +98,9 @@ export const en = {
     append_one: 'Add {{count}} note to composer',
     append_other: 'Add {{count}} notes to composer',
     copy: 'Copy notes',
-    invalidRange: 'Choose a continuous range of lines in the diff on the selected side.',
+    invalidRange:
+      'Choose a continuous range in the original diff on the selected side, without expanded context.',
+    finishEditing: 'Save or cancel your note edit before adding notes to the composer.',
     changed: 'This note list changed in another view. Review the current notes and try again.',
     storageError: 'Could not update local notes. Browser storage may be full or unavailable.',
     panelCovers:

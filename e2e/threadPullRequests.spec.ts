@@ -1242,6 +1242,16 @@ test('the Code tab hydrates a partial diff on expand and upgrades docstring high
   await expect(keyword).not.toHaveCSS('color', stringColor);
   expect(blobRequests).toBe(1);
   await shot(page, 'expanded');
+  const expandedNumber = code
+    .locator('[data-column-number][data-line-type="context-expanded"]')
+    .first();
+  await expandedNumber.hover();
+  await expect(expandedNumber.locator('[data-utility-button]')).toBeHidden();
+  await expandedNumber.click();
+  await expect(code.getByRole('button', { name: `Add note for ${greenhousePath}` })).toBeVisible();
+  await expect(
+    code.getByRole('button', { name: `Note selection in ${greenhousePath}` })
+  ).toHaveCount(0);
   expect(unanswered).toEqual([]);
 });
 
@@ -2982,9 +2992,11 @@ test('persists local diff notes, preserves their quotes after a push, and sends 
   const code = panel(page);
   const fernNote = 'Document the fern watering interval.';
   const mossNote = 'Is daily misting enough for moss?';
-  const fernHeader = code.locator('[data-diffs-header]').filter({ hasText: 'garden/fern.ts' });
-  const addFern = code.getByRole('button', { name: 'Add note for garden/fern.ts' });
-  await fernHeader.getByRole('checkbox', { name: 'Viewed' }).focus();
+  const fernMeta = code.locator('.mrpr-file-meta').filter({
+    has: page.getByRole('button', { name: 'Add note for garden/fern.ts' }),
+  });
+  const addFern = fernMeta.getByRole('button', { name: 'Add note for garden/fern.ts' });
+  await fernMeta.getByRole('checkbox', { name: 'Viewed' }).focus();
   await page.keyboard.press('Tab');
   await expect(addFern).toBeFocused();
   await page.keyboard.press('Enter');

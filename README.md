@@ -41,6 +41,7 @@ Click any pull request link or chip to open it beside the conversation (click ag
 In a pull request’s **Code** tab, use the gutter’s **+** or a file header’s **Add note** to quote lines on either side of a diff.
 Use the file header form to enter a start and end line with a keyboard or on a touchscreen.
 You can also tap a line number and choose **Note selection** in its file header.
+Notes can quote lines in the original diff, but not the extra unchanged lines revealed by expanding context.
 Notes stay in this browser for the signed-in account, room, and pull request until you remove them or the composer accepts them.
 If you switch commits, hide a file, or a new push changes the diff, the notes that no longer apply appear above the diff with their original commit and code.
 

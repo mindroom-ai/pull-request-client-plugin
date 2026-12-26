@@ -38,11 +38,17 @@ import {
 } from './testing/greenhouseDiff';
 import { githubServer } from './testing/mindroomServer';
 import { usePullRequestFiles } from './queries';
-import { diffNotesKey, parseDiffNotes } from './diff/diffNotes';
+import { diffNotesKey, parseDiffNotes, type DiffNote } from './diff/diffNotes';
 import { GitHubServerContext } from './token';
 
 vi.mock('focus-trap-react', async () => ({
   default: (await import('./testing/focusTrapStandIn')).FocusTrapStandIn,
+}));
+
+const host = vi.hoisted(() => ({ append: undefined as ((text: string) => boolean) | undefined }));
+vi.mock('@mindroom/client-sdk/room', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@mindroom/client-sdk/room')>()),
+  useAppendToShownThread: () => host.append,
 }));
 
 vi.mock('@mindroom/client-sdk/ui', async (importOriginal) => {
@@ -3080,6 +3086,89 @@ describe('local diff notes', () => {
     expect(card.querySelector('pre')?.textContent).toBe('fresh\n green');
     expect(card.textContent).toContain(NOTE_HEAD);
     expect(annotationsOf(path)).toEqual([]);
+  });
+
+  it('does not offer a selection note for expanded context or a range spanning a patch gap', async () => {
+    const tab = await show({
+      headSha: NOTE_HEAD,
+      files: [{ ...source, patch: `${source.patch}\n@@ -20 +20 @@\n-old oak\n+new oak` }],
+    });
+    const choose = view.props?.onSelectedLinesChange as (selection: CodeViewLineSelection) => void;
+    const gutter = options().onGutterUtilityClick as (
+      range: CodeViewLineSelection['range'],
+      context: { item: { id: string } }
+    ) => void;
+    for (const [start, end] of [
+      [6, 6],
+      [5, 20],
+    ] as const) {
+      const range = { start, end, side: 'additions' as const };
+      await act(async () => choose({ id: path, range }));
+      expect(tab.queryByRole('button', { name: `Note selection in ${path}` })).toBeNull();
+      await act(async () => gutter(range, { item: { id: path } }));
+      expect(tab.queryByRole('form', { name: 'Add note' })).toBeNull();
+    }
+    await click(tab.getByRole('button', { name: `Add note for ${path}` }));
+    expect((tab.getByRole('textbox', { name: 'Start line' }) as HTMLInputElement).value).toBe('4');
+  });
+
+  it('waits for open note edits before handing off and prevents editing during handoff', async () => {
+    const saved: DiffNote = {
+      id: 'seedling-note',
+      path,
+      side: 'RIGHT',
+      startLine: 4,
+      endLine: 4,
+      commitSha: NOTE_HEAD,
+      viewKind: 'pull-request',
+      codeExcerpt: 'fresh',
+      body: 'Leave soil to settle.',
+    };
+    localStorage.setItem(storage, JSON.stringify([saved]));
+    let delayHandoff = false;
+    let finishHandoff: () => void = () => {};
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: async (_key: string, callback: () => unknown) => {
+          if (delayHandoff)
+            await new Promise<void>((resolve) => {
+              finishHandoff = resolve;
+            });
+          return callback();
+        },
+      },
+    });
+    const append = vi.fn(() => true);
+    host.append = append;
+    try {
+      const tab = await show({ headSha: NOTE_HEAD, files: [source] });
+      const handoff = tab.getByRole('button', {
+        name: 'Add 1 note to composer',
+      }) as HTMLButtonElement;
+      const edit = () => tab.getByRole('button', { name: 'Edit note' }) as HTMLButtonElement;
+      expect(handoff.disabled).toBe(false);
+      await click(edit());
+      await fill(tab.getByRole('textbox', { name: /^Note$/ }), 'Water after the soil settles.');
+      expect(handoff.disabled).toBe(true);
+      await click(handoff);
+      expect(append).not.toHaveBeenCalled();
+      await click(tab.getByRole('button', { name: 'Save local note' }));
+      expect(handoff.disabled).toBe(false);
+      delayHandoff = true;
+      await click(handoff);
+      expect(handoff.disabled).toBe(true);
+      expect(edit().disabled).toBe(true);
+      await act(async () => finishHandoff());
+      expect(append).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('Water after the soil settles.')
+      );
+      expect(parseDiffNotes(localStorage.getItem(storage))).toEqual([]);
+    } finally {
+      finishHandoff();
+      host.append = undefined;
+      Reflect.deleteProperty(navigator, 'locks');
+    }
   });
 
   it('opens the same form from a selection chip or gutter, updates row versions on storage events, and restores header focus', async () => {

@@ -129,6 +129,11 @@ svg:is([data-change-icon], [data-rename-icon], [data-icon]) {
   border-radius: 0.375rem;
 }
 
+/* Local notes can quote the original patch hunks, not the extra lines Pierre loads on demand. */
+[data-column-number][data-line-type="context-expanded"] [data-utility-button] {
+  display: none;
+}
+
 /* Hunk separators are the way to the unchanged lines between hunks. They keep the library's
    layout, with the expand button in its own cell, but sit one step off the code surface so they
    read as quiet controls; hover brings them forward. */

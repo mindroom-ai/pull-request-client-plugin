@@ -14,6 +14,9 @@ export function DiffNotesBar({
   notes,
   offDiff,
   store,
+  editing,
+  pending,
+  onPendingChange,
   hasLinkedThreads,
   onEdit,
   onRemove,
@@ -21,6 +24,9 @@ export function DiffNotesBar({
   notes: readonly StoredDiffNote[];
   offDiff: readonly StoredDiffNote[];
   store: ReturnType<typeof createDiffNoteStore>;
+  editing: boolean;
+  pending: boolean;
+  onPendingChange: (pending: boolean) => void;
   hasLinkedThreads?: boolean;
   onEdit: (note: DiffNote, opener: HTMLElement) => void;
   onRemove: (note: StoredDiffNote) => void;
@@ -33,7 +39,6 @@ export function DiffNotesBar({
   const reasonId = useId();
   const offDiffId = useId();
   const [open, setOpen] = useState(true);
-  const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const [status, setStatus] = useState('');
   const [manualCopy, setManualCopy] = useState(false);
@@ -46,6 +51,8 @@ export function DiffNotesBar({
       ? 'notes.noLock'
       : undefined;
 
+  const reason = unavailable ?? (editing ? 'notes.finishEditing' : undefined);
+
   if (notes.length === 0) return null;
   return (
     <section className="mrpr-notes-bar" aria-label={t('notes.local')}>
@@ -54,16 +61,16 @@ export function DiffNotesBar({
         <Button
           tone="primary"
           size="sm"
-          disabled={pending || !!unavailable || ready.length === 0}
-          aria-describedby={unavailable ? reasonId : undefined}
+          disabled={pending || !!reason || ready.length === 0}
+          aria-describedby={reason ? reasonId : undefined}
           onClick={async () => {
-            if (!append || busy.current) return;
+            if (!append || reason || busy.current) return;
             busy.current = true;
-            setPending(true);
+            onPendingChange(true);
             setStatus('');
             const result = await store.handoff(ready, append);
             busy.current = false;
-            setPending(false);
+            onPendingChange(false);
             if (result === 'added' || result === 'cleanupError') {
               setManualCopy(false);
               if (result === 'added') {
@@ -98,9 +105,9 @@ export function DiffNotesBar({
           {t('notes.copy')}
         </Button>
       </div>
-      {unavailable && (
+      {reason && (
         <p id={reasonId} className="mrpr-status">
-          {t(unavailable)} {hasLinkedThreads && t('notes.linkedHint')}
+          {t(reason)} {unavailable && hasLinkedThreads && t('notes.linkedHint')}
         </p>
       )}
       {status && (
@@ -134,6 +141,7 @@ export function DiffNotesBar({
                 key={note.id}
                 note={note}
                 offDiff
+                editDisabled={pending}
                 onEdit={onEdit}
                 onRemove={onRemove}
               />

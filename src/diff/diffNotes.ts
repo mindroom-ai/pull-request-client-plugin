@@ -160,12 +160,17 @@ export function createDiffNoteStore(storage: PluginStorage, key: string) {
         if (!isDiffNote(note)) return 'storageError';
         const current = read();
         const existing = current.find((entry) => entry.id === note.id);
-        if (before ? !existing || !sameNote(existing, before) : existing) return 'changed';
-        return write(
-          before
-            ? current.map((entry) => (entry.id === note.id ? note : entry))
-            : [...current, note]
-        )
+        if (before && before.id !== note.id) return 'changed';
+        if (existing) {
+          if (!before || !sameNote(existing, before)) return 'changed';
+          return write(current.map((entry) => (entry.id === note.id ? note : entry)))
+            ? 'saved'
+            : 'storageError';
+        }
+        // Another view may have handed off or removed the original. Keep only an actual revision
+        // as a new note, so an unchanged draft cannot put the old note back in the queue.
+        if (before && sameNote(note, before)) return 'saved';
+        return write([...current, before ? { ...note, id: newDiffNoteId() } : note])
           ? 'saved'
           : 'storageError';
       }),

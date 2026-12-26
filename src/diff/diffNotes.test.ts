@@ -155,6 +155,28 @@ describe('storage and composer handoff', () => {
     expect(read()).toEqual([note]);
   });
 
+  it('saves an in-progress revision under a new ID if another view already handed off the original', async () => {
+    const { store, read } = stored();
+    const edited = { ...note, body: 'Please keep both branches.' };
+    await expect(store.handoff([note], () => true)).resolves.toBe('added');
+    await expect(store.save(note, note)).resolves.toBe('saved');
+    expect(read()).toEqual([]);
+    await expect(store.save(edited, note)).resolves.toBe('saved');
+    const [revision] = read();
+    expect(revision?.id).not.toBe(note.id);
+    expect(read()).toEqual([{ ...edited, id: revision?.id }]);
+  });
+
+  it('does not overwrite a note edited in another view', async () => {
+    const { store, read } = stored();
+    const otherEdit = { ...note, body: 'Keep the lower branch.' };
+    await expect(store.save(otherEdit, note)).resolves.toBe('saved');
+    await expect(store.save({ ...note, body: 'Trim the lower branch.' }, note)).resolves.toBe(
+      'changed'
+    );
+    expect(read()).toEqual([otherEdit]);
+  });
+
   it('retains an accepted note on cleanup failure but never offers it to another host callback', async () => {
     const { store, read, storage } = stored();
     const append = vi.fn(() => {
