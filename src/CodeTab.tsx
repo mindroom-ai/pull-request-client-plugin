@@ -1370,11 +1370,12 @@ export function CodeTab({
         </div>
       </div>
       {/* A list that did not load leaves the diffs whole; it says so, with a retry, above them. */}
-      {commits.status === 'error' ||
-      threads.status === 'error' ||
-      showReviewCommentCut ||
-      showCommitCut ||
-      expandFailurePath !== null ? (
+      {files !== undefined &&
+      (commits.status === 'error' ||
+        threads.status === 'error' ||
+        showReviewCommentCut ||
+        showCommitCut ||
+        expandFailurePath !== null) ? (
         <div className="mrpr-code-notices">
           {commits.status === 'error' ? (
             <GitHubErrorState compact error={commits.error} onRetry={commits.retry} />

@@ -14,6 +14,7 @@ import {
 } from './github';
 import plugin from './index';
 import { GITHUB_MARK_PATH } from './presentation';
+import PullRequestPanel from './PullRequestPanel';
 import type { ReviewThread } from './reviewThreads';
 import { CodeTab, resetDiffWorkerPool, type ListState } from './CodeTab';
 import type { WorkerPoolManager } from '@pierre/diffs/worker';
@@ -37,7 +38,8 @@ import {
   greenhousePath,
 } from './testing/greenhouseDiff';
 import { githubServer } from './testing/mindroomServer';
-import { usePullRequestFiles } from './queries';
+import { emptyMatrixClient } from './testing/matrixClient';
+import { pullRequestKey, usePullRequestFiles } from './queries';
 import { diffNotesKey, parseDiffNotes, type DiffNote } from './diff/diffNotes';
 import { GitHubServerContext } from './token';
 
@@ -550,6 +552,50 @@ afterEach(() => {
 });
 
 describe('CodeTab', () => {
+  it('shows only the files retry until the PR files load, then shows the failed lists', async () => {
+    let finishFiles!: () => void;
+    const firstFiles = new Promise<void>((resolve) => (finishFiles = resolve));
+    let filesReads = 0;
+    let recoverFiles = false;
+    fetchMock.mockImplementation(async (url) => {
+      if (url.includes('/files?')) {
+        filesReads += 1;
+        await firstFiles;
+        return recoverFiles ? respond([]) : respond({}, 503);
+      }
+      if (url.includes('/commits?') || url.includes('/comments?')) return respond({}, 503);
+      return respond({ title: 'Garden changes', state: 'open' });
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+    const tab = await renderPluginComponent(
+      <QueryClientProvider client={client}>
+        <PullRequestPanel roomId="!workshop:example.org" request={REF} />
+      </QueryClientProvider>,
+      { id: 'pull-requests', plugin, client: emptyMatrixClient }
+    );
+    await click(await tab.findByRole('tab', { name: 'Code' }));
+    await tab.findByText('Loading files');
+    await vi.waitFor(() => {
+      for (const key of ['commits', 'review-comments']) {
+        expect(client.getQueryState([...pullRequestKey(REF), false, key])?.status).toBe('error');
+      }
+    });
+    await act(async () => finishFiles());
+    await vi.waitFor(() => expect(tab.queryByText('Loading files')).toBeNull());
+
+    const message = 'GitHub answered with status 503.';
+    expect(tab.getAllByText(message)).toHaveLength(1);
+    const retries = tab.getAllByRole('button', { name: 'Try again' });
+    expect(retries).toHaveLength(1);
+    const previousReads = filesReads;
+    recoverFiles = true;
+    await click(retries[0]!);
+    expect(await tab.findByText('This pull request has no file changes.')).toBeTruthy();
+    expect(filesReads).toBe(previousReads + 1);
+    expect(tab.getAllByText(message)).toHaveLength(2);
+    expect(tab.getAllByRole('button', { name: 'Try again' })).toHaveLength(2);
+  });
+
   describe('blob hydration', () => {
     const request = { owner: 'meadow-labs', repo: 'seedling-demo', number: 17 };
     const sha = 'a'.repeat(40);
@@ -1738,12 +1784,16 @@ describe('CodeTab', () => {
             answer = resolve;
           })
       );
-      const tab = await show({ commit: commit(1).sha });
+      const tab = await show({
+        commit: commit(1).sha,
+        threads: { status: 'error', error: new GitHubError('failed', 503), retry: vi.fn() },
+      });
       expect(tab.getByText('Loading files')).toBeTruthy();
       expect(tab.queryByTestId('diff-view')).toBeNull();
       fetchMock.mockImplementation(async () => respond({}, 500));
       await act(async () => answer(respond({}, 500)));
       expect(await tab.findByText('GitHub answered with status 500.')).toBeTruthy();
+      expect(tab.getByText('GitHub answered with status 503.')).toBeTruthy();
       // The selector stays, so the reader can go back to All commits.
       await chooseCommit(tab, 'All commits');
       expect(diffNames()).toHaveLength(6);
