@@ -613,6 +613,18 @@
   gap: 0.75rem;
   font-size: 0.6875rem;
 }
+.mrpr-file-meta:has(.mrpr-add-note) {
+  gap: 0.375rem;
+}
+.mrpr-file-meta .mrpr-add-note {
+  min-inline-size: 0;
+  block-size: 2rem;
+  padding-inline: 0.375rem;
+  font-size: inherit;
+}
+.mrpr-add-note > * {
+  white-space: nowrap;
+}
 .mrpr-file-meta .mrpr-diffstat {
   font-family: var(--pr-font-mono);
 }
@@ -3623,10 +3635,4 @@ button.mrpr-thread-menu-item[aria-current='true'] .mrpr-details-title {
   background: var(--pr-surface);
   direction: ltr;
   font-family: var(--pr-font-mono);
-}
-.mrpr-file-meta:has(.mrpr-add-note) {
-  gap: 0.375rem;
-}
-.mrpr-file-meta .mrpr-add-note {
-  white-space: nowrap;
 }

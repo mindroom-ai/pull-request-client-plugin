@@ -3126,6 +3126,7 @@ test('on a phone a touch selection opens the same range editor and Copy preserve
     const code = panel(page);
     const number = code.locator('[data-column-number="5"]');
     await expect(number).toBeVisible();
+    await shot(page, 'b2-phone-add');
     const diff = code.locator('.mrpr-diff-view');
     const box = await number.boundingBox();
     expect(box).not.toBeNull();
@@ -3143,12 +3144,14 @@ test('on a phone a touch selection opens the same range editor and Copy preserve
     await touch.detach();
     await expect.poll(() => diff.evaluate((element) => element.scrollTop)).toBeGreaterThan(30);
     await diff.evaluate((element) => element.scrollTo(0, 0));
-    await shot(page, 'b2-phone-add');
     await number.tap();
+    const selection = code.getByRole('button', { name: 'Note selection in garden/fern.ts' });
+    await expect(selection).toBeEnabled();
     await shot(page, 'b2-phone-selection');
-    await code.getByRole('button', { name: 'Note selection in garden/fern.ts' }).tap();
+    await selection.tap();
     const start = code.getByRole('textbox', { name: 'Start line' });
     await expect(start).toHaveValue('5');
+    await expect(code.getByRole('textbox', { name: 'End line' })).toHaveValue('5');
     await start.fill('4');
     await code
       .getByRole('textbox', { name: 'Note', exact: true })
@@ -3161,6 +3164,7 @@ test('on a phone a touch selection opens the same range editor and Copy preserve
       .poll(() => page.evaluate(() => sessionStorage.getItem('copied-test')))
       .toContain(`Lines: 4-5 (RIGHT)\nCommit: ${sha}`);
     await expect(code.getByText('1 local note', { exact: true })).toBeVisible();
+    await expect(code.locator('.mrpr-annotation').getByText('Check the first two lines.')).toBeVisible();
     await shotBothThemes(page, 'b2-phone-copy');
     expect(writes).toEqual([]);
   } finally {

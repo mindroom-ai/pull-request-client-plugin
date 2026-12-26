@@ -129,6 +129,11 @@ svg:is([data-change-icon], [data-rename-icon], [data-icon]) {
   [data-interactive-line-numbers] [data-column-number] {
     touch-action: pan-y;
   }
+
+  /* Touch uses the header action; a hover button left by a swipe would intercept the next tap. */
+  [data-utility-button] {
+    display: none;
+  }
 }
 
 /* Pierre's pointer-only plus sits in the shadow gutter; the accessible action is in the header. */
