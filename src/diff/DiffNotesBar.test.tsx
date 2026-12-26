@@ -118,6 +118,33 @@ it.each([false, true])(
   }
 );
 
+it('offers the current batch for manual copying when clipboard is missing', async () => {
+  Reflect.deleteProperty(navigator, 'clipboard');
+  const { view, copy, replace } = await show();
+  await copy();
+  const text = view.getByRole('textbox', { name: 'Notes to copy' });
+  expect(text).toHaveProperty('readOnly', true);
+  expect(text).toHaveProperty('value', batch);
+  expect(view.getByRole('status').textContent).toContain('Select and copy the text below.');
+  await replace({ ...oldNote, body: 'Water only after checking the soil.' });
+  expect(view.queryByRole('textbox', { name: 'Notes to copy' })).toBeNull();
+  expect(view.queryByRole('status')).toBeNull();
+});
+
+it('offers the batch after a rejected write and hides it after a successful retry', async () => {
+  clipboard.writeText.mockRejectedValueOnce(new Error('Clipboard denied'));
+  const { view, copy } = await show();
+  await copy();
+  const text = view.getByRole('textbox', { name: 'Notes to copy' });
+  expect(text).toHaveProperty('readOnly', true);
+  expect(text).toHaveProperty('value', batch);
+  await copy();
+  expect(clipboard.writeText).toHaveBeenNthCalledWith(1, batch);
+  expect(clipboard.writeText).toHaveBeenNthCalledWith(2, batch);
+  expect(view.getByRole('status').textContent).toContain('Notes copied');
+  expect(view.queryByRole('textbox', { name: 'Notes to copy' })).toBeNull();
+});
+
 it.each([false, true])(
   'clears handoff feedback when the batch changes (cleanup error: %s)',
   async (failCleanup) => {

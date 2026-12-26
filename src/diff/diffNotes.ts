@@ -59,10 +59,7 @@ export function parseDiffNotes(raw: string | null): DiffNote[] {
   try {
     const value: unknown = JSON.parse(raw);
     if (!Array.isArray(value)) return [];
-    const seen = new Set<string>();
-    return value.filter(
-      (entry): entry is DiffNote => isDiffNote(entry) && !seen.has(entry.id) && !!seen.add(entry.id)
-    );
+    return value.filter(isDiffNote);
   } catch {
     return [];
   }

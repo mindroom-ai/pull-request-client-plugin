@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { usePanelFrame, usePluginTranslation } from '@mindroom/client-sdk/core';
 import { useAppendToShownThread } from '@mindroom/client-sdk/room';
-import { Button, useScreenSize } from '@mindroom/client-sdk/ui';
+import { Button, TextAreaField, useScreenSize } from '@mindroom/client-sdk/ui';
 import { DiffNoteAnnotation, type NoteActions } from './DiffNoteAnnotation';
 import { formatDiffNotes, type createDiffNoteStore, type DiffNote } from './diffNotes';
 
@@ -77,6 +77,9 @@ export function DiffNotesBar({
         <p role="status" className="mrpr-status">
           {t(`notes.${current}`)}
         </p>
+      )}
+      {current === 'copyFailed' && (
+        <TextAreaField label={t('notes.copyText')} value={formatDiffNotes(notes)} readOnly />
       )}
       {offDiff.length > 0 && (
         <details className="mrpr-notes-off-diff" open>

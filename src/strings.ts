@@ -106,7 +106,8 @@ export const en = {
     refused: 'The composer did not accept the notes. Your local notes are unchanged.',
     cleanupError: 'Notes were added to the composer but could not be cleared from local storage.',
     copied: 'Notes copied.',
-    copyFailed: 'Could not copy notes to the clipboard.',
+    copyFailed: 'Could not copy notes to the clipboard. Select and copy the text below.',
+    copyText: 'Notes to copy',
   },
   code: {
     files: 'Files',

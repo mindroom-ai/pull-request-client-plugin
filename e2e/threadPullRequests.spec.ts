@@ -3253,7 +3253,12 @@ test('on a phone a touch selection opens the same range editor and Copy preserve
   const context = await browser.newContext({ baseURL, ...PHONE_CONTEXT });
   await context.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText: async (text: string) => sessionStorage.setItem('copied-test', text) },
+      value: {
+        writeText: async (text: string) => {
+          if (sessionStorage.getItem('reject-copy-test')) throw new Error('Clipboard denied');
+          sessionStorage.setItem('copied-test', text);
+        },
+      },
     });
   });
   const page = await context.newPage();
@@ -3280,10 +3285,47 @@ test('on a phone a touch selection opens the same range editor and Copy preserve
     await code.getByRole('button', { name: 'Save local note' }).tap();
     await expect(code.getByRole('button', { name: 'Add 1 note to composer' })).toBeDisabled();
     await expect(code.getByText(/panel covers the thread composer/)).toBeVisible();
+    const manualCopy = [
+      '### ` garden/fern.ts `',
+      'Lines: 4-5 (RIGHT)',
+      `Commit: ${sha} (PR diff)`,
+      '',
+      '```',
+      'plantFern();',
+      'waterFern();',
+      '```',
+      '',
+      '> Check the first two lines.',
+    ].join('\n');
+    await page.evaluate(() => sessionStorage.setItem('reject-copy-test', 'true'));
+    await code.getByRole('button', { name: 'Copy notes' }).tap();
+    const fallback = code.getByRole('textbox', { name: 'Notes to copy' });
+    await expect(fallback).toHaveValue(manualCopy);
+    await expect(fallback).toHaveAttribute('readonly', '');
+    await fallback.scrollIntoViewIfNeeded();
+    await expect(fallback).toBeInViewport({ ratio: 0.99 });
+    expect(
+      await fallback.evaluate((element) =>
+        [element, element.closest('.mrpr-notes-bar')!, document.documentElement].every(
+          (node) => node.scrollWidth <= node.clientWidth
+        )
+      )
+    ).toBe(true);
+    await shotBothThemes(page, 'b2-phone-copy-failed');
+    await fallback.tap();
+    await expect(fallback).toBeFocused();
+    expect(
+      await fallback.evaluate((element: HTMLTextAreaElement) => {
+        element.select();
+        return element.value.slice(element.selectionStart, element.selectionEnd);
+      })
+    ).toBe(manualCopy);
+    await page.evaluate(() => sessionStorage.removeItem('reject-copy-test'));
     await code.getByRole('button', { name: 'Copy notes' }).tap();
     await expect
       .poll(() => page.evaluate(() => sessionStorage.getItem('copied-test')))
-      .toContain(`Lines: 4-5 (RIGHT)\nCommit: ${sha}`);
+      .toBe(manualCopy);
+    await expect(fallback).toHaveCount(0);
     await expect(code.getByText('1 local note', { exact: true })).toBeVisible();
     await expect(
       code.locator('.mrpr-annotation').getByText('Check the first two lines.')

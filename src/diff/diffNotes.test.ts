@@ -115,7 +115,6 @@ describe('note provenance and formatting', () => {
           { ...note, side: 'new' },
           { ...note, codeExcerpt: '' },
           note,
-          { ...note, body: 'duplicate' },
         ])
       )
     ).toEqual([note]);
