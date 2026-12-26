@@ -3164,7 +3164,9 @@ test('on a phone a touch selection opens the same range editor and Copy preserve
       .poll(() => page.evaluate(() => sessionStorage.getItem('copied-test')))
       .toContain(`Lines: 4-5 (RIGHT)\nCommit: ${sha}`);
     await expect(code.getByText('1 local note', { exact: true })).toBeVisible();
-    await expect(code.locator('.mrpr-annotation').getByText('Check the first two lines.')).toBeVisible();
+    await expect(
+      code.locator('.mrpr-annotation').getByText('Check the first two lines.')
+    ).toBeVisible();
     await shotBothThemes(page, 'b2-phone-copy');
     expect(writes).toEqual([]);
   } finally {

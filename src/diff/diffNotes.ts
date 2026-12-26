@@ -245,9 +245,8 @@ export function createDiffNoteStore(storage: PluginStorage, key: string) {
   };
 }
 
-export function useDiffNotes(roomId: string | null, ref: PullRequestRef) {
+export function useDiffNotes(key: string | undefined) {
   const storage = usePluginStorage('pull-requests');
-  const key = roomId ? diffNotesKey(roomId, ref) : undefined;
   const raw = useSyncExternalStore(subscribe, () => {
     if (key === undefined) return null;
     try {

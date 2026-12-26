@@ -4,6 +4,10 @@ import type { ReviewComment } from '../github';
 import type { ReviewThread } from '../reviewThreads';
 import type { DiffNoteView } from './diffNotes';
 import { annotationsKey, isLineInFileDiff, placeAnnotations } from './threadAnnotations';
+import { resolveFileDiffPath } from './diffRendering';
+
+const byPath = (...files: FileDiffMetadata[]) =>
+  new Map(files.map((file) => [resolveFileDiffPath(file), file]));
 
 function fileWithHunks(
   hunks: ReadonlyArray<{
@@ -85,7 +89,7 @@ describe('placeAnnotations', () => {
   it('puts a thread on a rendered line of its file, on its side', () => {
     const right = thread(1, { line: 11, side: 'RIGHT' });
     const left = thread(2, { line: 12, side: 'LEFT' });
-    const placed = placeAnnotations([app, readme], [right, left], [], prView);
+    const placed = placeAnnotations(byPath(app, readme), [right, left], [], prView);
     expect(placed.annotations.get('src/app.ts')).toEqual([
       { side: 'additions', lineNumber: 11, metadata: { notes: [], threads: [right] } },
       { side: 'deletions', lineNumber: 12, metadata: { notes: [], threads: [left] } },
@@ -98,7 +102,7 @@ describe('placeAnnotations', () => {
     const first = thread(1);
     const second = thread(2);
     const otherSide = thread(3, { side: 'LEFT' });
-    const placed = placeAnnotations([app], [first, second, otherSide], [], prView);
+    const placed = placeAnnotations(byPath(app), [first, second, otherSide], [], prView);
     expect(placed.annotations.get('src/app.ts')).toEqual([
       { side: 'additions', lineNumber: 11, metadata: { notes: [], threads: [first, second] } },
       { side: 'deletions', lineNumber: 11, metadata: { notes: [], threads: [otherSide] } },
@@ -107,7 +111,7 @@ describe('placeAnnotations', () => {
 
   it('lists a thread whose line is in no hunk off the diff', () => {
     const outside = thread(1, { line: 30 });
-    expect(placeAnnotations([app], [outside], [], prView)).toEqual({
+    expect(placeAnnotations(byPath(app), [outside], [], prView)).toEqual({
       annotations: new Map(),
       offDiffNotes: [],
       offDiff: [outside],
@@ -118,7 +122,7 @@ describe('placeAnnotations', () => {
     // An outdated thread's line is the one it had on its own commit, not a line of this diff.
     const outdated = thread(1, { outdated: true, line: 11 });
     const lineless = thread(2, { line: null });
-    expect(placeAnnotations([app], [outdated, lineless], [], prView).offDiff).toEqual([
+    expect(placeAnnotations(byPath(app), [outdated, lineless], [], prView).offDiff).toEqual([
       outdated,
       lineless,
     ]);
@@ -126,18 +130,20 @@ describe('placeAnnotations', () => {
 
   it('lists a thread on a file the view does not show off the diff', () => {
     const elsewhere = thread(1, { path: 'logo.png', line: 1 });
-    expect(placeAnnotations([app, readme], [elsewhere], [], prView).offDiff).toEqual([elsewhere]);
+    expect(placeAnnotations(byPath(app, readme), [elsewhere], [], prView).offDiff).toEqual([
+      elsewhere,
+    ]);
   });
 
   it("lists every thread off the diff on a commit's view", () => {
     const threads = [thread(1), thread(2, { path: 'README.md', line: 1 })];
-    expect(placeAnnotations([app, readme], threads, [], { ...prView, viewKind: 'commit' })).toEqual(
-      {
-        annotations: new Map(),
-        offDiffNotes: [],
-        offDiff: threads,
-      }
-    );
+    expect(
+      placeAnnotations(byPath(app, readme), threads, [], { ...prView, viewKind: 'commit' })
+    ).toEqual({
+      annotations: new Map(),
+      offDiffNotes: [],
+      offDiff: threads,
+    });
   });
 });
 
@@ -147,7 +153,7 @@ describe('annotationsKey', () => {
   ]);
   const keyOf = (threads: ReviewThread[]) =>
     annotationsKey(
-      placeAnnotations([app], threads, [], prView).annotations.get('src/app.ts') ?? []
+      placeAnnotations(byPath(app), threads, [], prView).annotations.get('src/app.ts') ?? []
     );
 
   it('changes with what the annotations show', () => {
@@ -183,7 +189,7 @@ it('shares a row with a review thread only on the original view and exact code, 
     body: 'Document frequency.',
   } as const;
   const place = (files = [file], current = prView, body = note.body as string) =>
-    placeAnnotations(files, threads, [{ ...note, body }], current);
+    placeAnnotations(byPath(...files), threads, [{ ...note, body }], current);
   const original = place();
   expect(original.annotations.get(note.path)).toEqual([
     { side: 'additions', lineNumber: 11, metadata: { threads, notes: [note] } },

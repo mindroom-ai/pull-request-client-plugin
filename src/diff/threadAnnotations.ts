@@ -4,7 +4,6 @@
 import type { DiffLineAnnotation, FileDiffMetadata } from '@pierre/diffs';
 import type { ReviewThread } from '../reviewThreads';
 import { diffNoteExcerpt, type DiffNoteView, type StoredDiffNote } from './diffNotes';
-import { resolveFileDiffPath } from './diffRendering';
 
 /** The threads and notes on one side and line, in their respective input orders. */
 export type LineGroup = { threads: ReviewThread[]; notes: StoredDiffNote[] };
@@ -42,12 +41,11 @@ export type PlacedAnnotations = {
  * Notes go off-diff during handoff or when their original view or exact code does not match.
  */
 export function placeAnnotations(
-  files: readonly FileDiffMetadata[],
+  filesByPath: ReadonlyMap<string, FileDiffMetadata>,
   threads: readonly ReviewThread[],
   notes: readonly StoredDiffNote[],
   view: DiffNoteView
 ): PlacedAnnotations {
-  const filesByPath = new Map(files.map((file) => [resolveFileDiffPath(file), file]));
   const groups = new Map<string, Map<string, LineAnnotation>>();
   const offDiff: ReviewThread[] = [];
   const groupAt = (path: string, side: ReviewThread['side'], line: number) => {

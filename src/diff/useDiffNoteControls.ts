@@ -97,7 +97,7 @@ export function useDiffNoteControls({
     [client, key]
   );
   const openerRef = useRef<HTMLElement>(undefined);
-  const { notes, store } = useDiffNotes(roomId, pullRequest);
+  const { notes, store } = useDiffNotes(key);
   const [handoffPending, setHandoffPending] = useState(false);
   const [noteError, setNoteError] = useState<string>();
   const shownByPath = useMemo(
@@ -139,7 +139,7 @@ export function useDiffNoteControls({
       changeDraft(
         (current) =>
           current ?? {
-            file: { ...file },
+            file,
             focusRange: !!opener || (!!range?.endSide && range.endSide !== range.side),
             note: {
               id: newDiffNoteId(),
@@ -194,8 +194,8 @@ export function useDiffNoteControls({
     [scope]
   );
   const placed = useMemo(
-    () => placeAnnotations(renderedDiffs, threads, notes, { commitSha, viewKind, diffStyle }),
-    [renderedDiffs, threads, notes, commitSha, viewKind, diffStyle]
+    () => placeAnnotations(shownByPath, threads, notes, { commitSha, viewKind, diffStyle }),
+    [shownByPath, threads, notes, commitSha, viewKind, diffStyle]
   );
   const noteEditorOpen = !!draft;
   const noteHeader = useMemo<NoteHeader>(
