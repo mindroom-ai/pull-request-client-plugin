@@ -1370,7 +1370,7 @@ export function CodeTab({
         </div>
       </div>
       {/* A list that did not load leaves the diffs whole; it says so, with a retry, above them. */}
-      {files !== undefined &&
+      {(files !== undefined || viewFiles !== undefined) &&
       (commits.status === 'error' ||
         threads.status === 'error' ||
         showReviewCommentCut ||

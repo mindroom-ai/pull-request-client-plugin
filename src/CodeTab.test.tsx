@@ -596,6 +596,60 @@ describe('CodeTab', () => {
     expect(tab.getAllByRole('button', { name: 'Try again' })).toHaveLength(2);
   });
 
+  it('shows the review comments retry with a loaded commit diff before the PR files load', async () => {
+    let finishFiles!: () => void;
+    const firstFiles = new Promise<void>((resolve) => (finishFiles = resolve));
+    let recoverComments = false;
+    fetchMock.mockImplementation(async (url) => {
+      if (url.includes('/files?')) {
+        await firstFiles;
+        return respond({}, 500);
+      }
+      if (url.includes('/commits?'))
+        return respond([{ sha: commit(2).sha, commit: { message: 'Commit 2' } }]);
+      if (url.includes('/commits/')) return respond({ files: COMMIT_FILES });
+      if (url.includes('/comments?')) return recoverComments ? respond([]) : respond({}, 503);
+      return respond({ title: 'Garden changes', state: 'open' });
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+    const tab = await renderPluginComponent(
+      <QueryClientProvider client={client}>
+        <PullRequestPanel roomId="!workshop:example.org" request={REF} />
+      </QueryClientProvider>,
+      { id: 'pull-requests', plugin, client: emptyMatrixClient }
+    );
+    await click(await tab.findByRole('tab', { name: 'Code' }));
+    await tab.findByText('Loading files');
+    const commentsKey = [...pullRequestKey(REF), false, 'review-comments'];
+    await vi.waitFor(() => expect(client.getQueryState(commentsKey)?.status).toBe('error'));
+    const commentsError = 'GitHub answered with status 503.';
+    const filesError = 'GitHub answered with status 500.';
+    expect(tab.queryByText(commentsError)).toBeNull();
+    await tab.findByRole('button', { name: 'Diff scope: All commits' });
+    await chooseCommit(tab, /^Commit 2/);
+    await tab.findByText('2 files');
+    expect(diffNames()).toEqual(['src/app.ts', 'src/extra.ts']);
+    expect(tab.getByText(commentsError)).toBeTruthy();
+
+    await act(async () => finishFiles());
+    await vi.waitFor(() => {
+      expect(client.getQueryState([...pullRequestKey(REF), false, 'files'])?.status).toBe('error');
+    });
+    expect(tab.queryByText(filesError)).toBeNull();
+    expect(tab.getByText(commentsError)).toBeTruthy();
+    await chooseCommit(tab, 'All commits');
+    expect(tab.getByText(filesError)).toBeTruthy();
+    expect(tab.queryByText(commentsError)).toBeNull();
+    expect(tab.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+
+    await chooseCommit(tab, /^Commit 2/);
+    recoverComments = true;
+    await click(await tab.findByRole('button', { name: 'Try again' }));
+    await vi.waitFor(() => expect(tab.queryByText(commentsError)).toBeNull());
+    expect(client.getQueryState(commentsKey)?.status).toBe('success');
+    expect(diffNames()).toEqual(['src/app.ts', 'src/extra.ts']);
+  });
+
   describe('blob hydration', () => {
     const request = { owner: 'meadow-labs', repo: 'seedling-demo', number: 17 };
     const sha = 'a'.repeat(40);

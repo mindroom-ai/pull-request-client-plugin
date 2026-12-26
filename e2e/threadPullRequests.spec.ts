@@ -3245,6 +3245,78 @@ test('persists local diff notes, preserves their quotes after a push, and sends 
   expect(unanswered).toEqual([]);
 });
 
+test('opens the header note editor for a dragged or shift-clicked desktop range', async ({
+  page,
+}) => {
+  const { openCode, sha } = await stubNoteDiff(page);
+  await openRoom(page);
+  await openCode();
+  const code = panel(page);
+  const number = (line: number) => code.locator(`[data-column-number="${line}"]`);
+  const selected = code.locator('[data-column-number][data-selected-line]');
+  const expectSelected = async (lines: number[]) =>
+    expect
+      .poll(() =>
+        selected.evaluateAll((rows) =>
+          rows.map((row) => Number(row.getAttribute('data-column-number')))
+        )
+      )
+      .toEqual(lines);
+  const add = code.getByRole('button', { name: 'Add note for garden/moss.ts' });
+  const form = code.getByRole('form', { name: 'Add note' });
+  // Aim left of Pierre's hover utility; locator actions resolve the gutter after scrolling.
+  const position = { x: 7, y: 9 };
+  const expected: string[] = [];
+  for (const [gesture, start, end] of [
+    ['drag', 11, 13],
+    ['shift-click', 12, 14],
+  ] as const) {
+    const lines = [start, start + 1, end];
+    await number(end).hover({ position });
+    if (gesture === 'drag') {
+      await number(start).hover({ position });
+      await page.mouse.down();
+      try {
+        await expectSelected([start]);
+        await number(end).hover({ position });
+      } finally {
+        await page.mouse.up();
+      }
+    } else {
+      await number(start).click({ position });
+      await expectSelected([start]);
+      await number(end).click({ modifiers: ['Shift'], position });
+    }
+    await expectSelected(lines);
+    await add.click();
+    await expect(form.getByRole('textbox', { name: 'Start line' })).toHaveValue(String(start));
+    await expect(form.getByRole('textbox', { name: 'End line' })).toHaveValue(String(end));
+    await expect(form.getByRole('combobox', { name: 'Side' })).toHaveValue('RIGHT');
+    await form.getByRole('textbox', { name: 'Note', exact: true }).fill(`Selected by ${gesture}.`);
+    await form.getByRole('button', { name: 'Save local note' }).click();
+    if (expected.length) expected.push('');
+    expected.push(
+      '### ` garden/moss.ts `',
+      `Lines: ${start}-${end} (RIGHT)`,
+      `Commit: ${sha} (PR diff)`,
+      '',
+      '```',
+      ...lines.map((line) => `tendTray(${line - 8});`),
+      '```',
+      '',
+      `> Selected by ${gesture}.`
+    );
+  }
+  await code.getByRole('button', { name: 'Add 2 notes to composer' }).click();
+  const composer = page.getByTestId('thread-column').locator('[data-editable-name="RoomInput"]');
+  const paragraphs = composer.locator(':scope > [data-slate-node="element"]');
+  await expect
+    .poll(() =>
+      paragraphs.evaluateAll((rows) => rows.map((row) => row.textContent!.replace(/\uFEFF/g, '')))
+    )
+    .toEqual(expected);
+});
+
 test('on a phone a touch selection opens the same range editor and Copy preserves the note', async ({
   browser,
   baseURL,
