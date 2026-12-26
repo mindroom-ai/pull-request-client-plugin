@@ -1200,6 +1200,7 @@ test('the Code tab hydrates a partial diff on expand and upgrades docstring high
       json: [
         {
           filename: greenhousePath,
+          contents_url: `${api}/contents/${greenhousePath}?ref=${headSha(pull)}`,
           sha: blob,
           status: 'modified',
           additions: 2,
@@ -2951,7 +2952,12 @@ const noteFiles = (pushed: boolean) => [
     status: 'modified',
     additions: 1,
     deletions: 1,
-    patch: '@@ -8 +8 @@\n-oldMoss();\n+plantMoss();',
+    patch: [
+      '@@ -8,43 +8,43 @@',
+      '-oldMoss();',
+      '+plantMoss();',
+      ...Array.from({ length: 42 }, (_, i) => ` tendTray(${i + 1});`),
+    ].join('\n'),
   },
 ];
 
@@ -2965,7 +2971,13 @@ const stubNoteDiff = async (page: Page) => {
     route.fulfill({ headers: CORS, json: apiPull(pull, pushed ? updatedSha(pull) : headSha(pull)) })
   );
   await page.route(`${url}/files?**`, (route) =>
-    route.fulfill({ headers: CORS, json: noteFiles(pushed) })
+    route.fulfill({
+      headers: CORS,
+      json: noteFiles(pushed).map((file) => ({
+        ...file,
+        contents_url: `https://api.github.com/repos/acme/${pull.repo}/contents/${file.filename}?ref=${pushed ? updatedSha(pull) : headSha(pull)}`,
+      })),
+    })
   );
   const openCode = async () => {
     await cardChips(page, roots.sessions, pull).click();
@@ -3015,6 +3027,12 @@ test('persists local diff notes, preserves their quotes after a push, and sends 
   const noteInput = code.getByRole('textbox', { name: 'Note', exact: true });
   await expect(noteInput).toBeFocused();
   await noteInput.fill(mossNote);
+  await code.getByRole('tab', { name: 'Summary' }).click();
+  await expect(noteInput).toHaveCount(0);
+  await code.getByRole('tab', { name: 'Code' }).click();
+  await expect(noteInput).toHaveValue(mossNote);
+  await expect(code.locator('.mrpr-annotation').getByText(fernNote)).toBeVisible();
+  await shotBothThemes(page, 'b2-desktop-editor');
   await code.getByRole('button', { name: 'Save local note' }).click();
   await expect(code.locator('.mrpr-annotation').getByText(fernNote)).toBeVisible();
   await expect(code.locator('.mrpr-annotation').getByText(mossNote)).toBeVisible();
@@ -3039,6 +3057,7 @@ test('persists local diff notes, preserves their quotes after a push, and sends 
   await expect(notesBar.getByText(sha).first()).toBeVisible();
   await expect(notesBar.locator('pre').first()).toHaveText(/plantFern\(\);\s+waterFern\(\);/);
   await expect(code.locator('.mrpr-annotation').getByText(fernNote)).toHaveCount(0);
+  await shot(page, 'b2-notes-after-push');
 
   const sent: { body?: string; 'm.relates_to'?: unknown }[] = [];
   page.on('request', (request) => {
@@ -3073,6 +3092,7 @@ test('persists local diff notes, preserves their quotes after a push, and sends 
     `> ${mossNote}`,
   ]);
   expect(sent).toHaveLength(0);
+  await shot(page, 'b2-composer');
   await thread.getByRole('button', { name: 'Send message', exact: true }).click();
   await expect
     .poll(() => sent)
@@ -3104,7 +3124,11 @@ test('on a phone a touch selection opens the same range editor and Copy preserve
     await openRoom(page);
     await openCode();
     const code = panel(page);
-    await code.locator('[data-column-number="5"]').tap();
+    const number = code.locator('[data-column-number="5"]');
+    await expect(number).toBeVisible();
+    await shot(page, 'b2-phone-add');
+    await number.tap();
+    await shot(page, 'b2-phone-selection');
     await code.getByRole('button', { name: 'Note selection in garden/fern.ts' }).tap();
     const start = code.getByRole('textbox', { name: 'Start line' });
     await expect(start).toHaveValue('5');
@@ -3120,6 +3144,7 @@ test('on a phone a touch selection opens the same range editor and Copy preserve
       .poll(() => page.evaluate(() => sessionStorage.getItem('copied-test')))
       .toContain(`Lines: 4-5 (RIGHT)\nCommit: ${sha}`);
     await expect(code.getByText('1 local note', { exact: true })).toBeVisible();
+    await shotBothThemes(page, 'b2-phone-copy');
     expect(writes).toEqual([]);
   } finally {
     await context.close();
