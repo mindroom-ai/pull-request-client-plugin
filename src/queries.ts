@@ -448,11 +448,11 @@ export function usePullRequestFiles(
       const pull = ref as PullRequestRef;
       const auth = access.authFor(access.key);
       const verify = isCommitSha(headSha);
-      const files = await fetchPullRequestFiles(pull, auth, signal, verify);
+      const files = await fetchPullRequestFiles(pull, auth, signal, verify ? 'force' : false);
       if (verify) {
         // The PR files endpoint is not SHA-addressed. Do not cache a response against an older
         // summary if a push happened before or during the file read.
-        const fresh = await fetchPullRequest(pull, auth, signal, { verifyHead: true });
+        const fresh = await fetchPullRequest(pull, auth, signal, { reload: 'force' });
         signal.throwIfAborted();
         if (fresh.headSha !== headSha) {
           void client.invalidateQueries({ queryKey: summaryKey, exact: true });

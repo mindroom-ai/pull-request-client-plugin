@@ -3062,6 +3062,22 @@ describe('local diff notes', () => {
     patch: '@@ -4,2 +4,2 @@\n-old\n+fresh\n  green',
     sha: 'f'.repeat(40),
   });
+  const seedlingNote: DiffNote = {
+    id: 'seedling-note',
+    path,
+    side: 'RIGHT',
+    startLine: 4,
+    endLine: 4,
+    commitSha: NOTE_HEAD,
+    viewKind: 'pull-request',
+    codeExcerpt: 'fresh',
+    body: 'Leave soil to settle.',
+  };
+  const gutter = () =>
+    options().onGutterUtilityClick as (
+      range: CodeViewLineSelection['range'],
+      context: { item: { id: string } }
+    ) => void;
   const fill = (field: HTMLElement, value: string) =>
     act(async () => {
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(
@@ -3126,28 +3142,17 @@ describe('local diff notes', () => {
   });
 
   it('does not read room notes or offer note actions on the standalone page', async () => {
-    const note: DiffNote = {
-      id: 'seedling-room-note',
-      path,
-      side: 'RIGHT',
-      startLine: 4,
-      endLine: 4,
-      commitSha: NOTE_HEAD,
-      viewKind: 'pull-request',
-      codeExcerpt: 'fresh',
-      body: 'Room-specific review notes.',
-    };
-    localStorage.setItem(NOTES_KEY, JSON.stringify([note]));
+    localStorage.setItem(NOTES_KEY, JSON.stringify([seedlingNote]));
     const tab = await show({ notesRoomId: null, headSha: NOTE_HEAD, files: [source] });
     expect(tab.getByTestId(`header:${path}`)).toBeTruthy();
     expect(
       tab.getByText('To use local diff notes, open this pull request in a linked session.')
     ).toBeTruthy();
-    expect(tab.queryByText(note.body)).toBeNull();
+    expect(tab.queryByText(seedlingNote.body)).toBeNull();
     expect(tab.queryByRole('button', { name: `Add note for ${path}` })).toBeNull();
     expect(options()).toMatchObject({ enableLineSelection: false, enableGutterUtility: false });
     expect(options().onGutterUtilityClick).toBeUndefined();
-    expect(parseDiffNotes(localStorage.getItem(NOTES_KEY))).toEqual([note]);
+    expect(parseDiffNotes(localStorage.getItem(NOTES_KEY))).toEqual([seedlingNote]);
   });
 
   it('opens from the header, retains draft text when its diff goes away, and keeps the original quote after a push and reload', async () => {
@@ -3204,10 +3209,7 @@ describe('local diff notes', () => {
       files: [{ ...source, patch: `${source.patch}\n@@ -20 +20 @@\n-old oak\n+new oak` }],
     });
     const choose = view.props?.onSelectedLinesChange as (selection: CodeViewLineSelection) => void;
-    const gutter = options().onGutterUtilityClick as (
-      range: CodeViewLineSelection['range'],
-      context: { item: { id: string } }
-    ) => void;
+    const clickGutter = gutter();
     for (const [start, end] of [
       [6, 6],
       [5, 20],
@@ -3215,7 +3217,7 @@ describe('local diff notes', () => {
       const range = { start, end, side: 'additions' as const };
       await act(async () => choose({ id: path, range }));
       expect(tab.queryByRole('button', { name: `Note selection in ${path}` })).toBeNull();
-      await act(async () => gutter(range, { item: { id: path } }));
+      await act(async () => clickGutter(range, { item: { id: path } }));
       expect(tab.queryByRole('form', { name: 'Add note' })).toBeNull();
     }
     await click(tab.getByRole('button', { name: `Add note for ${path}` }));
@@ -3223,18 +3225,7 @@ describe('local diff notes', () => {
   });
 
   it('waits for open note edits before handing off and prevents editing during handoff', async () => {
-    const saved: DiffNote = {
-      id: 'seedling-note',
-      path,
-      side: 'RIGHT',
-      startLine: 4,
-      endLine: 4,
-      commitSha: NOTE_HEAD,
-      viewKind: 'pull-request',
-      codeExcerpt: 'fresh',
-      body: 'Leave soil to settle.',
-    };
-    localStorage.setItem(NOTES_KEY, JSON.stringify([saved]));
+    localStorage.setItem(NOTES_KEY, JSON.stringify([seedlingNote]));
     let delayHandoff = false;
     let finishHandoff: () => void = () => {};
     Object.defineProperty(navigator, 'locks', {
@@ -3292,11 +3283,8 @@ describe('local diff notes', () => {
     await click(tab.getByRole('button', { name: 'Cancel' }));
     expect(document.activeElement).toBe(tab.getByRole('button', { name: `Add note for ${path}` }));
     expect(options()).toMatchObject({ enableLineSelection: true, enableGutterUtility: true });
-    const gutter = options().onGutterUtilityClick as (
-      range: CodeViewLineSelection['range'],
-      context: { item: { id: string } }
-    ) => void;
-    await act(async () => gutter(selection.range, { item: { id: path } }));
+    const clickGutter = gutter();
+    await act(async () => clickGutter(selection.range, { item: { id: path } }));
     const body = tab.getByRole('textbox', { name: /^Note$/ });
     expect(document.activeElement).toBe(body);
     await fill(body, 'Use compost here.');

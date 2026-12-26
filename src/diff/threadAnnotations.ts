@@ -6,7 +6,7 @@ import type { ReviewThread } from '../reviewThreads';
 import { diffNoteExcerpt, type DiffNoteView, type StoredDiffNote } from './diffNotes';
 import { resolveFileDiffPath } from './diffRendering';
 
-/** What one annotation carries: the threads on its side and line, in the order they came. */
+/** The threads and notes on one side and line, in their respective input orders. */
 export type LineGroup = { threads: ReviewThread[]; notes: StoredDiffNote[] };
 
 export type LineAnnotation = DiffLineAnnotation<LineGroup>;
@@ -37,17 +37,15 @@ export type PlacedAnnotations = {
 };
 
 /**
- * The threads on a rendered line of the files, one annotation for each side and line, and the
- * rest: an outdated thread (its line is the one it had on its own commit), one whose line is in no
- * hunk, one on a file the view does not show, and on a single commit's view, whose lines are that
- * commit's rather than the pull request's, every thread.
+ * Group threads and notes by file, side, and rendered line, and list the rest off-diff.
+ * Threads go off-diff if outdated, outside a rendered hunk, or in a single-commit view.
+ * Notes go off-diff during handoff or when their original view or exact code does not match.
  */
 export function placeAnnotations(
   files: readonly FileDiffMetadata[],
   threads: readonly ReviewThread[],
-  commitView: boolean,
-  notes: readonly StoredDiffNote[] = [],
-  view?: DiffNoteView
+  notes: readonly StoredDiffNote[],
+  view: DiffNoteView
 ): PlacedAnnotations {
   const filesByPath = new Map(files.map((file) => [resolveFileDiffPath(file), file]));
   const groups = new Map<string, Map<string, LineAnnotation>>();
@@ -63,7 +61,7 @@ export function placeAnnotations(
     return metadata;
   };
   for (const thread of threads) {
-    const file = commitView ? undefined : filesByPath.get(thread.path);
+    const file = view.viewKind === 'commit' ? undefined : filesByPath.get(thread.path);
     const line = thread.outdated ? null : thread.line;
     if (!file || line === null || !isLineInFileDiff(file, thread.side, line)) {
       offDiff.push(thread);
@@ -76,7 +74,6 @@ export function placeAnnotations(
     const file = filesByPath.get(note.path);
     if (
       note.handingOff ||
-      !view ||
       note.commitSha !== view.commitSha ||
       note.viewKind !== view.viewKind ||
       !file ||

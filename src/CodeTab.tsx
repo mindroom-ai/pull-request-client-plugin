@@ -961,7 +961,7 @@ export function CodeTab({
   const threadList = threads.status === 'success' ? threads.items : NO_THREADS;
   const placed = useMemo(
     () =>
-      placeAnnotations(renderedDiffs, threadList, viewKind === 'commit', notes, {
+      placeAnnotations(renderedDiffs, threadList, notes, {
         commitSha: activeSha,
         viewKind,
         diffStyle: prefs.diffStyle,
@@ -990,11 +990,6 @@ export function CodeTab({
       }),
     [renderedDiffs, placed, collapsedOf]
   );
-  const statusByPath = useMemo(
-    () => new Map((viewFiles ?? []).map((file) => [file.path, treeStatus(file.status)])),
-    [viewFiles]
-  );
-
   const marked = useMemo(
     () =>
       listed
@@ -1002,26 +997,19 @@ export function CodeTab({
         .map((path) => ({ fileKey: path, path, patch: markTexts.get(path) ?? '' })),
     [listed, markTexts]
   );
-  const stats = useMemo(
-    () =>
-      new Map(
-        (viewFiles ?? []).map((file) => [
-          file.path,
-          { additions: file.additions, deletions: file.deletions },
-        ])
-      ),
-    [viewFiles]
-  );
   // Only listed files, so a folder's lines leave out hidden test files.
   const entries = useMemo(
     (): DiffFileTreeEntry[] =>
-      listed.map((path) => ({
-        path,
-        status: statusByPath.get(path) ?? 'modified',
-        additions: stats.get(path)?.additions ?? 0,
-        deletions: stats.get(path)?.deletions ?? 0,
-      })),
-    [listed, statusByPath, stats]
+      listed.map((path) => {
+        const source = sourceByPath.get(path);
+        return {
+          path,
+          status: source ? treeStatus(source.status) : 'modified',
+          additions: source?.additions ?? 0,
+          deletions: source?.deletions ?? 0,
+        };
+      }),
+    [listed, sourceByPath]
   );
 
   const updateFolds = useCallback(
@@ -1084,7 +1072,7 @@ export function CodeTab({
   );
   const header = useMemo<FileHeaderState>(
     () => ({
-      statOf: (path) => stats.get(path),
+      statOf: (path) => sourceByPath.get(path),
       viewedOf: (path) => {
         const patch = markTexts.get(path);
         return patch === undefined ? undefined : viewed.stateOf(path, patch);
@@ -1102,7 +1090,7 @@ export function CodeTab({
       removeNote,
     }),
     [
-      stats,
+      sourceByPath,
       markTexts,
       viewed,
       setViewed,
@@ -1340,6 +1328,7 @@ export function CodeTab({
     ]
   );
 
+  const canStartNote = !draft && noteActionsEnabled;
   const diffViewOptions = useMemo<StyledDiffCodeViewOptions<LineGroup>>(
     () => ({
       theme: DIFF_THEME_NAMES[themeKind],
@@ -1348,22 +1337,12 @@ export function CodeTab({
       overflow: prefs.wrap ? 'wrap' : 'scroll',
       lineDiffType: 'none',
       stickyHeaders: true,
-      enableLineSelection: !draft && noteActionsEnabled,
-      enableGutterUtility: !draft && noteActionsEnabled,
-      onGutterUtilityClick:
-        !draft && noteActionsEnabled ? (range, { item }) => addNote(item.id, range) : undefined,
+      enableLineSelection: canStartNote,
+      enableGutterUtility: canStartNote,
+      onGutterUtilityClick: canStartNote ? (range, { item }) => addNote(item.id, range) : undefined,
       loadDiffFiles: canLoadDiffFiles ? loadDiffFiles : undefined,
     }),
-    [
-      themeKind,
-      prefs.diffStyle,
-      prefs.wrap,
-      canLoadDiffFiles,
-      loadDiffFiles,
-      draft,
-      noteActionsEnabled,
-      addNote,
-    ]
+    [themeKind, prefs.diffStyle, prefs.wrap, canLoadDiffFiles, loadDiffFiles, canStartNote, addNote]
   );
 
   const showCommitCut = truncatedCommits !== undefined && truncatedCommits > 0;

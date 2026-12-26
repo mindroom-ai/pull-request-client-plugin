@@ -493,7 +493,7 @@ export async function fetchPullRequest(
   ref: PullRequestRef,
   token: GitHubAuth | undefined,
   signal?: AbortSignal,
-  options?: { reload?: boolean; verifyHead?: boolean }
+  options?: { reload?: boolean | 'force' }
 ): Promise<PullRequest> {
   const raw = record(
     await getJson(
@@ -501,7 +501,7 @@ export async function fetchPullRequest(
       token,
       signal,
       FULL_MEDIA,
-      options?.verifyHead ? 'force' : options?.reload
+      options?.reload
     )
   );
   if (!raw) throw new GitHubError('failed', 200);
@@ -576,7 +576,7 @@ export async function fetchPullRequestFiles(
   ref: PullRequestRef,
   token: GitHubAuth | undefined,
   signal?: AbortSignal,
-  verifyHead = false
+  reload: boolean | 'force' = false
 ): Promise<PullRequestFile[]> {
   const url = `${pullRequestUrl(ref)}/files`;
   const files: PullRequestFile[] = [];
@@ -586,7 +586,7 @@ export async function fetchPullRequestFiles(
       token,
       signal,
       JSON_MEDIA,
-      verifyHead ? 'force' : false
+      reload
     );
     if (!Array.isArray(raw)) throw new GitHubError('failed', 200);
     files.push(...mapFiles(raw, url));

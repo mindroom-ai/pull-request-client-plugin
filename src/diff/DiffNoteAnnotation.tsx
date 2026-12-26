@@ -7,6 +7,7 @@ import {
   type DiffNote,
   type DiffNoteRange,
   type StoredDiffNote,
+  type WriteResult,
 } from './diffNotes';
 
 export type DiffNoteEditorState = {
@@ -17,7 +18,7 @@ export type DiffNoteEditorState = {
   opener?: HTMLElement;
 };
 
-type NoteActions = {
+export type NoteActions = {
   onEdit: (note: DiffNote, opener: HTMLElement) => void;
   onRemove: (note: StoredDiffNote) => void;
 };
@@ -77,7 +78,7 @@ export function DiffNoteEditor({
   onClose,
 }: {
   draft: DiffNoteEditorState;
-  onSave: (note: DiffNote, before?: DiffNote) => Promise<'saved' | 'storageError' | 'changed'>;
+  onSave: (note: DiffNote, before?: DiffNote) => Promise<WriteResult>;
   onClose: () => void;
 }) {
   const t = usePluginTranslation('pull-requests');

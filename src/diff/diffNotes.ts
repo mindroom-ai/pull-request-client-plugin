@@ -3,6 +3,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { usePluginStorage, type PluginStorage } from '@mindroom/client-sdk/core';
 import type { FileDiffMetadata } from '@pierre/diffs';
 import { isCommitSha, type PullRequestRef } from '../github';
+import type { CodePrefs } from './codePrefs';
 
 export type DiffNote = {
   id: string;
@@ -19,7 +20,7 @@ export type DiffNote = {
 // A durable guard before calling the composer. If the tab stops or storage refuses cleanup,
 // the original note remains visible, but can't be appended a second time by either tab.
 export type StoredDiffNote = DiffNote & { handingOff?: true };
-type DiffNoteLayout = 'split' | 'unified';
+type DiffNoteLayout = CodePrefs['diffStyle'];
 export type DiffNoteView = Pick<DiffNote, 'commitSha' | 'viewKind'> & { diffStyle: DiffNoteLayout };
 export type DiffNoteRange = Pick<DiffNote, 'side' | 'startLine' | 'endLine'>;
 
@@ -157,8 +158,9 @@ const subscribe = (listener: () => void) => {
 };
 
 const sameNote = (a: StoredDiffNote, b: StoredDiffNote) => JSON.stringify(a) === JSON.stringify(b);
-type WriteResult = 'saved' | 'changed' | 'storageError';
-export type HandoffResult = 'added' | 'refused' | 'cleanupError' | 'unavailable' | WriteResult;
+export type WriteResult = 'saved' | 'changed' | 'storageError';
+type HandoffResult =
+  'added' | 'refused' | 'cleanupError' | 'unavailable' | 'changed' | 'storageError';
 
 export function createDiffNoteStore(storage: PluginStorage, key: string) {
   const read = () => parseDiffNotes(storage.getItem(key));

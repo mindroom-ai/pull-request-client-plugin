@@ -2,13 +2,8 @@ import { useId, useRef, useState } from 'react';
 import { usePanelFrame, usePluginTranslation, useRoomSidePanel } from '@mindroom/client-sdk/core';
 import { useAppendToShownThread } from '@mindroom/client-sdk/room';
 import { Button, TextAreaField, useScreenSize } from '@mindroom/client-sdk/ui';
-import { DiffNoteAnnotation } from './DiffNoteAnnotation';
-import {
-  formatDiffNotes,
-  type createDiffNoteStore,
-  type DiffNote,
-  type StoredDiffNote,
-} from './diffNotes';
+import { DiffNoteAnnotation, type NoteActions } from './DiffNoteAnnotation';
+import { formatDiffNotes, type createDiffNoteStore, type StoredDiffNote } from './diffNotes';
 
 export function DiffNotesBar({
   notes,
@@ -20,7 +15,7 @@ export function DiffNotesBar({
   hasLinkedThreads,
   onEdit,
   onRemove,
-}: {
+}: NoteActions & {
   notes: readonly StoredDiffNote[];
   offDiff: readonly StoredDiffNote[];
   store: ReturnType<typeof createDiffNoteStore>;
@@ -28,8 +23,6 @@ export function DiffNotesBar({
   pending: boolean;
   onPendingChange: (pending: boolean) => void;
   hasLinkedThreads?: boolean;
-  onEdit: (note: DiffNote, opener: HTMLElement) => void;
-  onRemove: (note: StoredDiffNote) => void;
 }) {
   const t = usePluginTranslation('pull-requests');
   const append = useAppendToShownThread();
@@ -71,18 +64,11 @@ export function DiffNotesBar({
             const result = await store.handoff(ready, append);
             busy.current = false;
             onPendingChange(false);
-            if (result === 'added' || result === 'cleanupError') {
-              setManualCopy(false);
-              if (result === 'added') {
-                // Normally the SDK cannot append with a covering panel. Only close after acceptance.
-                if (phone) panel?.close();
-                else if (frame?.layout === 'filled') frame.setLayout('beside');
-              } else {
-                setStatus(t('notes.cleanupError'));
-              }
-            } else {
-              setStatus(t(`notes.${result}`));
-            }
+            if (result === 'added' || result === 'cleanupError') setManualCopy(false);
+            // Normally the SDK cannot append with a covering panel. Only close after acceptance.
+            if (result !== 'added') setStatus(t(`notes.${result}`));
+            else if (phone) panel?.close();
+            else if (frame?.layout === 'filled') frame.setLayout('beside');
           }}
         >
           {t('notes.append', { count: ready.length })}
