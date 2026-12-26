@@ -17,9 +17,6 @@ export type DiffNote = {
   body: string;
 };
 
-// A durable guard before calling the composer. If the tab stops or storage refuses cleanup,
-// the original note remains visible, but can't be appended a second time by either tab.
-export type StoredDiffNote = DiffNote & { handingOff?: true };
 type DiffNoteLayout = CodePrefs['diffStyle'];
 export type DiffNoteView = Pick<DiffNote, 'commitSha' | 'viewKind'> & { diffStyle: DiffNoteLayout };
 export type DiffNoteRange = Pick<DiffNote, 'side' | 'startLine' | 'endLine'>;
@@ -38,9 +35,9 @@ const lineNumber = (value: unknown): value is number =>
 const nonblank = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== '';
 
-function isDiffNote(value: unknown): value is StoredDiffNote {
+function isDiffNote(value: unknown): value is DiffNote {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const note = value as Partial<StoredDiffNote>;
+  const note = value as Partial<DiffNote>;
   return (
     nonblank(note.id) &&
     nonblank(note.path) &&
@@ -52,17 +49,16 @@ function isDiffNote(value: unknown): value is StoredDiffNote {
     (note.viewKind === 'commit' || note.viewKind === 'pull-request') &&
     typeof note.codeExcerpt === 'string' &&
     note.codeExcerpt.split('\n').length === note.endLine - note.startLine + 1 &&
-    nonblank(note.body) &&
-    (note.handingOff === undefined || note.handingOff === true)
+    nonblank(note.body)
   );
 }
 
-export function parseDiffNotes(raw: string | null): StoredDiffNote[] {
+export function parseDiffNotes(raw: string | null): DiffNote[] {
   if (raw === null) return [];
   try {
     const value: unknown = JSON.parse(raw);
     if (!Array.isArray(value)) return [];
-    const notes = new Map<string, StoredDiffNote>();
+    const notes = new Map<string, DiffNote>();
     for (const entry of value) {
       if (isDiffNote(entry) && !notes.has(entry.id)) notes.set(entry.id, entry);
     }
@@ -157,104 +153,40 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-const sameNote = (a: StoredDiffNote, b: StoredDiffNote) => JSON.stringify(a) === JSON.stringify(b);
-export type WriteResult = 'saved' | 'changed' | 'storageError';
-type HandoffResult =
-  'added' | 'refused' | 'cleanupError' | 'unavailable' | 'changed' | 'storageError';
-
 export function createDiffNoteStore(storage: PluginStorage, key: string) {
   const read = () => parseDiffNotes(storage.getItem(key));
-  const write = (notes: readonly StoredDiffNote[]) => storage.setItem(key, JSON.stringify(notes));
-
-  // Every writer uses the same origin-wide lock (across tabs, including popped-out panels).
-  // No await between staging, appending and clearing; the host callback is synchronous.
-  async function change<T>(apply: () => T): Promise<T | 'storageError'> {
-    try {
-      return navigator.locks ? await navigator.locks.request(key, apply) : apply();
-    } catch {
-      return 'storageError';
-    } finally {
-      listeners.forEach((listener) => listener());
-    }
-  }
+  const write = (notes: readonly DiffNote[]) => {
+    if (!storage.setItem(key, JSON.stringify(notes))) return false;
+    listeners.forEach((listener) => listener());
+    return true;
+  };
 
   return {
-    save: (note: DiffNote, before?: DiffNote): Promise<WriteResult> =>
-      change(() => {
-        if (!isDiffNote(note)) return 'storageError';
-        const current = read();
-        const existing = current.find((entry) => entry.id === note.id);
-        if (before && before.id !== note.id) return 'changed';
-        if (existing) {
-          if (!before || !sameNote(existing, before)) return 'changed';
-          return write(current.map((entry) => (entry.id === note.id ? note : entry)))
-            ? 'saved'
-            : 'storageError';
-        }
-        // Another view may have handed off or removed the original. Keep only an actual revision
-        // as a new note, so an unchanged draft cannot put the old note back in the queue.
-        if (before && sameNote(note, before)) return 'saved';
-        return write([...current, before ? { ...note, id: newDiffNoteId() } : note])
-          ? 'saved'
-          : 'storageError';
-      }),
-    remove: (note: StoredDiffNote): Promise<WriteResult> =>
-      change(() => {
-        const current = read();
-        const next = current.filter((entry) => !sameNote(entry, note));
-        return next.length === current.length ? 'changed' : write(next) ? 'saved' : 'storageError';
-      }),
-    handoff: (
-      shown: readonly StoredDiffNote[],
-      append: (text: string) => boolean
-    ): Promise<HandoffResult> => {
-      if (!navigator.locks) return Promise.resolve('unavailable');
-      return change(() => {
-        const current = read();
-        const displayed = new Map(shown.map((note) => [note.id, note]));
-        const planned = current.filter((entry) => {
-          const seen = displayed.get(entry.id);
-          return !entry.handingOff && seen && sameNote(entry, seen);
-        });
-        if (planned.length === 0) return 'changed';
-        const marked = new Map(
-          planned.map((note) => [note.id, { ...note, handingOff: true as const }])
-        );
-        if (!write(current.map((note) => marked.get(note.id) ?? note))) return 'storageError';
-        let added: boolean;
-        try {
-          added = append(formatDiffNotes(planned)) === true;
-        } catch {
-          // If a host throws after changing the draft, do not risk resending it.
-          return 'cleanupError';
-        }
-        try {
-          const next = read().flatMap((note) => {
-            const snapshot = marked.get(note.id);
-            if (!snapshot || !sameNote(note, snapshot)) return [note];
-            if (added) return [];
-            const { handingOff: _, ...original } = note;
-            return [original];
-          });
-          return write(next) ? (added ? 'added' : 'refused') : 'cleanupError';
-        } catch {
-          return 'cleanupError';
-        }
-      });
+    save: (note: DiffNote) => {
+      const notes = read();
+      const index = notes.findIndex(({ id }) => id === note.id);
+      notes[index < 0 ? notes.length : index] = note;
+      return write(notes);
+    },
+    remove: (id: string) => write(read().filter((note) => note.id !== id)),
+    handoff: (append: (text: string) => boolean) => {
+      const notes = read();
+      if (notes.length === 0) return;
+      try {
+        if (!append(formatDiffNotes(notes))) return 'refused';
+      } catch {
+        return 'refused';
+      }
+      return write([]) ? 'added' : 'cleanupError';
     },
   };
 }
 
 export function useDiffNotes(key: string | undefined) {
   const storage = usePluginStorage('pull-requests');
-  const raw = useSyncExternalStore(subscribe, () => {
-    if (key === undefined) return null;
-    try {
-      return storage.getItem(key);
-    } catch {
-      return null;
-    }
-  });
+  const raw = useSyncExternalStore(subscribe, () =>
+    key === undefined ? null : storage.getItem(key)
+  );
   return {
     notes: useMemo(() => parseDiffNotes(raw), [raw]),
     store: useMemo(

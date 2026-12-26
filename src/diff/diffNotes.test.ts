@@ -1,5 +1,5 @@
 import { parsePatchFiles } from '@pierre/diffs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createDiffNoteStore,
   diffNoteExcerpt,
@@ -37,15 +37,8 @@ function stored(initial = [note]) {
   };
   const read = () => parseDiffNotes(storage.getItem(key));
   const store = createDiffNoteStore(storage, key);
-  vi.stubGlobal('navigator', {
-    locks: {
-      request: async (_: string, callback: () => unknown) => Promise.resolve().then(callback),
-    },
-  });
   return { storage, store, read };
 }
-
-afterEach(() => vi.unstubAllGlobals());
 
 describe('note provenance and formatting', () => {
   const file = parsePatchFiles(`diff --git a/src/fern.ts b/src/fern.ts
@@ -130,76 +123,36 @@ describe('note provenance and formatting', () => {
 });
 
 describe('storage and composer handoff', () => {
-  it('leaves a refused batch untouched and reports a failed save without losing the original', async () => {
+  it('leaves a refused or thrown append untouched and preserves the note on a failed save', () => {
     const { store, read, storage } = stored();
     const append = vi.fn(() => false);
-    await expect(store.handoff([note], append)).resolves.toBe('refused');
+    expect(store.handoff(append)).toBe('refused');
     expect(append).toHaveBeenCalledExactlyOnceWith(formatDiffNotes([note]));
+    expect(
+      store.handoff(() => {
+        throw new Error('Composer unavailable');
+      })
+    ).toBe('refused');
     expect(read()).toEqual([note]);
     storage.setItem.mockReturnValueOnce(false);
-    await expect(store.save({ ...note, body: 'Edited' }, note)).resolves.toBe('storageError');
+    expect(store.save({ ...note, body: 'Edited' })).toBe(false);
     expect(read()).toEqual([note]);
   });
 
-  it('compares whole snapshots, not just IDs, before staging and again before deleting', async () => {
-    const { store, read, storage } = stored();
-    const edited = { ...note, body: 'Edited elsewhere' };
-    await expect(store.save(edited, note)).resolves.toBe('saved');
-    const append = vi.fn(() => {
-      storage.setItem(key, JSON.stringify([note]));
-      return true;
-    });
-    await expect(store.handoff([note], append)).resolves.toBe('changed');
-    expect(append).not.toHaveBeenCalled();
-    await expect(store.handoff([edited], append)).resolves.toBe('added');
-    expect(read()).toEqual([note]);
-  });
-
-  it('saves an in-progress revision under a new ID if another view already handed off the original', async () => {
-    const { store, read } = stored();
-    const edited = { ...note, body: 'Please keep both branches.' };
-    await expect(store.handoff([note], () => true)).resolves.toBe('added');
-    await expect(store.save(note, note)).resolves.toBe('saved');
-    expect(read()).toEqual([]);
-    await expect(store.save(edited, note)).resolves.toBe('saved');
-    const [revision] = read();
-    expect(revision?.id).not.toBe(note.id);
-    expect(read()).toEqual([{ ...edited, id: revision?.id }]);
-  });
-
-  it('does not overwrite a note edited in another view', async () => {
-    const { store, read } = stored();
-    const otherEdit = { ...note, body: 'Keep the lower branch.' };
-    await expect(store.save(otherEdit, note)).resolves.toBe('saved');
-    await expect(store.save({ ...note, body: 'Trim the lower branch.' }, note)).resolves.toBe(
-      'changed'
-    );
-    expect(read()).toEqual([otherEdit]);
-  });
-
-  it('retains an accepted note on cleanup failure but never offers it to another host callback', async () => {
-    const { store, read, storage } = stored();
-    const append = vi.fn(() => {
-      storage.setItem.mockReturnValueOnce(false);
-      return true;
-    });
-    await expect(store.handoff([note], append)).resolves.toBe('cleanupError');
-    const reopened = createDiffNoteStore(storage, key);
-    expect(read()).toEqual([{ ...note, handingOff: true }]);
-    await expect(reopened.handoff(read(), append)).resolves.toBe('changed');
-    expect(append).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not call the composer without a durable guard and serializes double activation', async () => {
+  it('reports that accepted notes could not be cleared when storage refuses the write', () => {
     const { store, read, storage } = stored();
     const append = vi.fn(() => true);
     storage.setItem.mockReturnValueOnce(false);
-    await expect(store.handoff([note], append)).resolves.toBe('storageError');
-    expect(append).not.toHaveBeenCalled();
-    const reopened = createDiffNoteStore(storage, key);
-    await expect(
-      Promise.all([store.handoff([note], append), reopened.handoff([note], append)])
-    ).resolves.toEqual(['added', 'changed']);
+    expect(store.handoff(append)).toBe('cleanupError');
+    expect(append).toHaveBeenCalledExactlyOnceWith(formatDiffNotes([note]));
+    expect(read()).toEqual([note]);
+  });
+
+  it('does not append again when a second click reads the cleared batch', () => {
+    const { store, read } = stored();
+    const append = vi.fn(() => true);
+    expect(store.handoff(append)).toBe('added');
+    expect(store.handoff(append)).toBeUndefined();
     expect(append).toHaveBeenCalledTimes(1);
     expect(read()).toEqual([]);
   });

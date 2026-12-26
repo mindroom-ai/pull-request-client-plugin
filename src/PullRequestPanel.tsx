@@ -484,7 +484,7 @@ function Files({
       headSha={query.data?.matchesHead ? headSha : ''}
       hasLinkedThreads={hasLinkedThreads}
       pullRequest={pullRequest}
-      files={query.isPlaceholderData ? undefined : query.data?.files}
+      files={query.data?.files}
       filesError={
         query.isError ? { error: query.error, retry: () => void query.refetch() } : undefined
       }

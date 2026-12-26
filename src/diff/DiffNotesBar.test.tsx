@@ -28,16 +28,11 @@ const batch = formatDiffNotes([oldNote]);
 const clipboard = { writeText: vi.fn(async (_text: string) => {}) };
 
 beforeEach(() => {
-  Object.defineProperty(navigator, 'locks', {
-    configurable: true,
-    value: { request: async (_: string, callback: () => unknown) => callback() },
-  });
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
   clipboard.writeText.mockClear();
 });
 afterEach(() => {
   host.append = undefined;
-  Reflect.deleteProperty(navigator, 'locks');
   Reflect.deleteProperty(navigator, 'clipboard');
 });
 
@@ -47,7 +42,6 @@ async function show() {
   const read = () => parseDiffNotes(raw);
   function Holder() {
     const [notes, setNotes] = useState(read);
-    const [pending, setPending] = useState(false);
     const store = createDiffNoteStore(
       {
         getItem: () => raw,
@@ -62,18 +56,14 @@ async function show() {
       },
       'orchard'
     );
-    replace = (note) => {
-      store.save(note, oldNote);
-    };
+    replace = store.save;
     return (
       <DiffNotesBar
         notes={notes}
         offDiff={notes}
         store={store}
         editing={false}
-        editDisabled={pending}
-        pending={pending}
-        onPendingChange={setPending}
+        editDisabled={false}
         hasLinkedThreads
         onEdit={() => {}}
         onRemove={() => {}}
@@ -123,14 +113,9 @@ it.each([false, true])(
     const { view, copy, replace } = await show();
     await copy();
     expect(view.getByRole('status').textContent).toContain(
-      fails ? 'clipboard is unavailable' : 'Notes copied'
+      fails ? 'Could not copy notes to the clipboard' : 'Notes copied'
     );
-    if (fails)
-      expect((view.getByRole('textbox', { name: 'Copy notes' }) as HTMLTextAreaElement).value).toBe(
-        batch
-      );
     await replace({ ...oldNote, body: 'Water only after checking the soil.' });
     expect(view.queryByRole('status')).toBeNull();
-    expect(view.queryByRole('textbox', { name: 'Copy notes' })).toBeNull();
   }
 );

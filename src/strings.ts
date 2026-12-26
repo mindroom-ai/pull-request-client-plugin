@@ -102,19 +102,15 @@ export const en = {
     invalidRange:
       'Choose a continuous range in the original diff on the selected side, without expanded context.',
     finishEditing: 'Save or cancel your note edit before adding notes to the composer.',
-    changed: 'This note list changed in another view. Review the current notes and try again.',
     storageError: 'Could not update local notes. Browser storage may be full or unavailable.',
     panelCovers:
       'This panel covers the thread composer. Copy notes and paste them into the thread.',
     noComposer: 'Adding notes requires an open, writable main thread composer.',
     linkedHint: 'Use the linked threads control in the panel header to open a thread.',
-    noLock: 'This browser cannot coordinate changes between tabs. Copy notes instead.',
-    unavailable: 'Adding notes is not available. Copy notes instead.',
     refused: 'The composer did not accept the notes. Your local notes are unchanged.',
-    cleanupError: 'Could not confirm cleanup. Check the composer before copying these notes.',
-    uncertain: 'This note may already be in the composer. Check before copying or removing it.',
+    cleanupError: 'Notes were added to the composer but could not be cleared from local storage.',
     copied: 'Notes copied.',
-    manualCopy: 'The clipboard is unavailable. Select and copy the notes below.',
+    copyFailed: 'Could not copy notes to the clipboard.',
   },
   code: {
     files: 'Files',

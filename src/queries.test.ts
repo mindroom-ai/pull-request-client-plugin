@@ -200,12 +200,11 @@ describe('pullRequestQuery reload and merged monotonicity', () => {
   });
 });
 
-it('keeps readable files unverified if an anonymous cached page cannot be revalidated', async () => {
+it('keeps files readable without revalidating a page that names a different head', async () => {
   client = new QueryClient();
   const old = 'a'.repeat(40);
   const head = 'b'.repeat(40);
-  const request = vi.fn(async (url: string, init?: RequestInit) => {
-    if (init?.cache === 'no-cache') return new Response(null, { status: 503 });
+  const request = vi.fn(async (url: string, _init?: RequestInit) => {
     const page = new URL(url).searchParams.get('page');
     const files = Array.from({ length: page === '1' ? 100 : 1 }, (_, i) => ({
       filename: `plant-${page}-${i}.ts`,
@@ -234,7 +233,6 @@ it('keeps readable files unverified if an anonymous cached page cannot be revali
   ).toEqual([
     ['1', 'default'],
     ['2', 'default'],
-    ['2', 'no-cache'],
   ]);
 });
 

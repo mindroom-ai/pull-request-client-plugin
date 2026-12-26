@@ -3,10 +3,10 @@
 // Pierre's diff view, else in the list of conversations not on the current diff.
 import type { DiffLineAnnotation, FileDiffMetadata } from '@pierre/diffs';
 import type { ReviewThread } from '../reviewThreads';
-import { diffNoteExcerpt, type DiffNoteView, type StoredDiffNote } from './diffNotes';
+import { diffNoteExcerpt, type DiffNoteView, type DiffNote } from './diffNotes';
 
 /** The threads and notes on one side and line, in their respective input orders. */
-export type LineGroup = { threads: ReviewThread[]; notes: StoredDiffNote[] };
+export type LineGroup = { threads: ReviewThread[]; notes: DiffNote[] };
 
 export type LineAnnotation = DiffLineAnnotation<LineGroup>;
 
@@ -32,18 +32,18 @@ export type PlacedAnnotations = {
   annotations: ReadonlyMap<string, LineAnnotation[]>;
   /** The threads no rendered line holds, in the order they came. */
   offDiff: ReviewThread[];
-  offDiffNotes: StoredDiffNote[];
+  offDiffNotes: DiffNote[];
 };
 
 /**
  * Group threads and notes by file, side, and rendered line, and list the rest off-diff.
  * Threads go off-diff if outdated, outside a rendered hunk, or in a single-commit view.
- * Notes go off-diff during handoff or when their original view or exact code does not match.
+ * Notes go off-diff when their original view or exact code does not match.
  */
 export function placeAnnotations(
   filesByPath: ReadonlyMap<string, FileDiffMetadata>,
   threads: readonly ReviewThread[],
-  notes: readonly StoredDiffNote[],
+  notes: readonly DiffNote[],
   view: DiffNoteView
 ): PlacedAnnotations {
   const groups = new Map<string, Map<string, LineAnnotation>>();
@@ -67,11 +67,10 @@ export function placeAnnotations(
     }
     groupAt(thread.path, thread.side, line).threads.push(thread);
   }
-  const offDiffNotes: StoredDiffNote[] = [];
+  const offDiffNotes: DiffNote[] = [];
   for (const note of notes) {
     const file = filesByPath.get(note.path);
     if (
-      note.handingOff ||
       note.commitSha !== view.commitSha ||
       note.viewKind !== view.viewKind ||
       !file ||

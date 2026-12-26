@@ -50,8 +50,8 @@ const valueOf = (element: HTMLElement, value: string) =>
 it('focuses the editable range, validates it on the chosen side, and keeps text after storage failure', async () => {
   const save = vi
     .fn<React.ComponentProps<typeof DiffNoteEditor>['onSave']>()
-    .mockResolvedValueOnce('storageError')
-    .mockResolvedValueOnce('saved');
+    .mockReturnValueOnce(false)
+    .mockReturnValueOnce(true);
   const close = vi.fn();
   const view = await renderPluginComponent(<Editor onSave={save} onClose={close} />, {
     id: 'pull-requests',
@@ -74,27 +74,23 @@ it('focuses the editable range, validates it on the chosen side, and keeps text 
   expect(view.getByRole('alert').textContent).toContain('storage');
   expect(textarea.value).toBe(' Retain the old option. ');
   expect(close).not.toHaveBeenCalled();
-  expect(save).toHaveBeenNthCalledWith(
-    1,
-    {
-      ...draft.note,
-      side: 'LEFT',
-      endLine: 6,
-      body: 'Retain the old option.',
-      codeExcerpt: 'old\ncontext',
-    },
-    undefined
-  );
+  expect(save).toHaveBeenCalledExactlyOnceWith({
+    ...draft.note,
+    side: 'LEFT',
+    endLine: 6,
+    body: 'Retain the old option.',
+    codeExcerpt: 'old\ncontext',
+  });
   await act(async () => submit.click());
   expect(close).toHaveBeenCalledOnce();
 });
 
 it('leaves Escape to the IME while composing, but closes the editor on a regular Escape', async () => {
   const close = vi.fn();
-  const view = await renderPluginComponent(
-    <Editor onSave={async () => 'saved'} onClose={close} />,
-    { id: 'pull-requests', plugin }
-  );
+  const view = await renderPluginComponent(<Editor onSave={() => true} onClose={close} />, {
+    id: 'pull-requests',
+    plugin,
+  });
   const body = view.getByRole('textbox', { name: /^Note$/ });
   const escape = (isComposing: boolean) =>
     act(async () => {

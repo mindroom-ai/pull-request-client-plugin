@@ -83,8 +83,7 @@ import {
 } from './diff/diffRendering';
 import { DiffNoteAnnotation, DiffNoteEditor } from './diff/DiffNoteAnnotation';
 import { DiffNotesBar } from './diff/DiffNotesBar';
-import type { StoredDiffNote } from './diff/diffNotes';
-import { useDiffNoteControls, type NoteHeader } from './diff/useDiffNoteControls';
+import { useDiffNoteControls } from './diff/useDiffNoteControls';
 import { orderDiffFiles } from './diff/fileOrder.logic';
 import { LineDistribution } from './diff/LineDistribution';
 import {
@@ -221,7 +220,7 @@ function treeStatus(status: PullRequestFile['status']): GitStatus {
  * What the files' headers show and do. Pierre keeps the portals it draws headers into while their
  * items stay the same; the headers read this instead, so a mark or a fold shows at once.
  */
-type FileHeaderState = NoteHeader & {
+type FileHeaderState = ReturnType<typeof useDiffNoteControls>['noteHeader'] & {
   statOf(path: string): { additions: number; deletions: number } | undefined;
   /** Undefined for a file the pull request does not change, which has no mark. */
   viewedOf(path: string): ViewedState | undefined;
@@ -334,29 +333,29 @@ const renderHeaderPrefix = (item: CodeViewItem<LineGroup>) => <FoldToggle path={
 const renderHeaderMetadata = (item: CodeViewItem<LineGroup>) => <FileMeta path={item.id} />;
 
 // One portal for all the read-only GitHub threads and local notes on a side and line.
-function LineNotes({ notes }: { notes: StoredDiffNote[] }) {
+function LineAnnotation({ metadata }: { metadata: LineGroup }) {
   const header = useContext(FileHeaderContext);
   return (
-    header &&
-    notes.map((note) => (
-      <DiffNoteAnnotation
-        key={note.id}
-        note={note}
-        onEdit={header.editNote}
-        editDisabled={header.editDisabled}
-        onRemove={header.removeNote}
-      />
-    ))
+    <div className="mrpr-annotation">
+      {metadata.threads.map((thread) => (
+        <ReviewThreadCard key={thread.id} thread={thread} />
+      ))}
+      {header &&
+        metadata.notes.map((note) => (
+          <DiffNoteAnnotation
+            key={note.id}
+            note={note}
+            onEdit={header.editNote}
+            editDisabled={header.noteEditorOpen}
+            onRemove={header.removeNote}
+          />
+        ))}
+    </div>
   );
 }
 
 const renderAnnotation = (...[annotation]: CodeViewAnnotationArgs<LineGroup>) => (
-  <div className="mrpr-annotation">
-    {annotation.metadata.threads.map((thread) => (
-      <ReviewThreadCard key={thread.id} thread={thread} />
-    ))}
-    <LineNotes notes={annotation.metadata.notes} />
-  </div>
+  <LineAnnotation metadata={annotation.metadata} />
 );
 
 function ToolbarButton({
@@ -848,8 +847,6 @@ export function CodeTab({
     store,
     notes,
     noteError,
-    handoffPending,
-    setHandoffPending,
     closeNoteEditor,
     noteHeader,
     canStartNote,
@@ -1407,10 +1404,8 @@ export function CodeTab({
           notes={notes}
           offDiff={placed.offDiffNotes}
           store={store}
-          editing={!!draft?.before}
-          editDisabled={noteHeader.editDisabled}
-          pending={handoffPending}
-          onPendingChange={setHandoffPending}
+          editing={!!draft && !draft.file}
+          editDisabled={noteHeader.noteEditorOpen}
           hasLinkedThreads={hasLinkedThreads}
           onEdit={noteHeader.editNote}
           onRemove={noteHeader.removeNote}

@@ -1,29 +1,22 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { usePanelFrame, usePluginTranslation, useRoomSidePanel } from '@mindroom/client-sdk/core';
 import { useAppendToShownThread } from '@mindroom/client-sdk/room';
-import { Button, TextAreaField, useScreenSize } from '@mindroom/client-sdk/ui';
+import { Button, useScreenSize } from '@mindroom/client-sdk/ui';
 import { DiffNoteAnnotation, type NoteActions } from './DiffNoteAnnotation';
-import { formatDiffNotes, type createDiffNoteStore, type StoredDiffNote } from './diffNotes';
+import { formatDiffNotes, type createDiffNoteStore, type DiffNote } from './diffNotes';
 
 export function DiffNotesBar({
   notes,
   offDiff,
   store,
   editing,
-  editDisabled,
-  pending,
-  onPendingChange,
   hasLinkedThreads,
-  onEdit,
-  onRemove,
+  ...actions
 }: NoteActions & {
-  notes: readonly StoredDiffNote[];
-  offDiff: readonly StoredDiffNote[];
+  notes: readonly DiffNote[];
+  offDiff: readonly DiffNote[];
   store: ReturnType<typeof createDiffNoteStore>;
   editing: boolean;
-  editDisabled: boolean;
-  pending: boolean;
-  onPendingChange: (pending: boolean) => void;
   hasLinkedThreads?: boolean;
 }) {
   const t = usePluginTranslation('pull-requests');
@@ -34,20 +27,19 @@ export function DiffNotesBar({
   const reasonId = useId();
   const offDiffId = useId();
   const [open, setOpen] = useState(true);
-  const busy = useRef(false);
-  const [status, setStatus] = useState('');
-  const [feedback, setFeedback] = useState<{ notes: typeof notes; manualText?: string }>();
-  const copied = feedback?.notes === notes ? feedback : undefined;
-  const ready = notes.filter((note) => !note.handingOff);
-  const unavailable = !append
+  const [status, setStatus] = useState<string>();
+  const [feedback, setFeedback] = useState<{
+    notes: typeof notes;
+    result: 'copied' | 'copyFailed';
+  }>();
+  const message = status ?? (feedback?.notes === notes ? t(`notes.${feedback.result}`) : undefined);
+  const reason = !append
     ? (phone && panel?.isOpen) || frame?.layout === 'filled'
       ? 'notes.panelCovers'
       : 'notes.noComposer'
-    : !navigator.locks
-      ? 'notes.noLock'
+    : editing
+      ? 'notes.finishEditing'
       : undefined;
-
-  const reason = unavailable ?? (editing ? 'notes.finishEditing' : undefined);
 
   if (notes.length === 0) return null;
   return (
@@ -57,36 +49,31 @@ export function DiffNotesBar({
         <Button
           tone="primary"
           size="sm"
-          disabled={pending || !!reason || ready.length === 0}
+          disabled={!!reason}
           aria-describedby={reason ? reasonId : undefined}
-          onClick={async () => {
-            if (!append || reason || busy.current) return;
-            busy.current = true;
-            onPendingChange(true);
-            setStatus('');
+          onClick={() => {
+            if (!append || editing) return;
             setFeedback(undefined);
-            const result = await store.handoff(ready, append);
-            busy.current = false;
-            onPendingChange(false);
+            const result = store.handoff(append);
+            setStatus(result && result !== 'added' ? t(`notes.${result}`) : undefined);
             // Normally the SDK cannot append with a covering panel. Only close after acceptance.
-            if (result !== 'added') setStatus(t(`notes.${result}`));
-            else if (phone) panel?.close();
-            else if (frame?.layout === 'filled') frame.setLayout('beside');
+            if (result === 'added') {
+              if (phone) panel?.close();
+              else if (frame?.layout === 'filled') frame.setLayout('beside');
+            }
           }}
         >
-          {t('notes.append', { count: ready.length })}
+          {t('notes.append', { count: notes.length })}
         </Button>
         <Button
           size="sm"
-          disabled={pending}
           onClick={async () => {
-            setStatus('');
-            const text = formatDiffNotes(notes);
+            setStatus(undefined);
             try {
-              await navigator.clipboard.writeText(text);
-              setFeedback({ notes });
+              await navigator.clipboard.writeText(formatDiffNotes(notes));
+              setFeedback({ notes, result: 'copied' });
             } catch {
-              setFeedback({ notes, manualText: text });
+              setFeedback({ notes, result: 'copyFailed' });
             }
           }}
         >
@@ -98,19 +85,10 @@ export function DiffNotesBar({
           {t(reason)} {!append && hasLinkedThreads && t('notes.linkedHint')}
         </p>
       )}
-      {(status || copied) && (
+      {message && (
         <p role="status" className="mrpr-status">
-          {status || t(copied?.manualText === undefined ? 'notes.copied' : 'notes.manualCopy')}
+          {message}
         </p>
-      )}
-      {copied?.manualText !== undefined && (
-        <TextAreaField
-          label={t('notes.copy')}
-          readOnly
-          rows={3}
-          value={copied.manualText}
-          onFocus={(event) => event.currentTarget.select()}
-        />
       )}
       {offDiff.length > 0 && (
         <>
@@ -125,14 +103,7 @@ export function DiffNotesBar({
           </Button>
           <div id={offDiffId} className="mrpr-notes-off-diff" hidden={!open}>
             {offDiff.map((note) => (
-              <DiffNoteAnnotation
-                key={note.id}
-                note={note}
-                offDiff
-                editDisabled={editDisabled}
-                onEdit={onEdit}
-                onRemove={onRemove}
-              />
+              <DiffNoteAnnotation key={note.id} note={note} offDiff {...actions} />
             ))}
           </div>
         </>

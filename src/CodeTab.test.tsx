@@ -3267,22 +3267,8 @@ describe('local diff notes', () => {
     await click(tab.getByRole('button', { name: 'Cancel' }));
   });
 
-  it('waits for open note edits before handing off and prevents editing during handoff', async () => {
+  it('waits for an open edit before adding the revised note to the composer', async () => {
     localStorage.setItem(NOTES_KEY, JSON.stringify([seedlingNote]));
-    let delayHandoff = false;
-    let finishHandoff: () => void = () => {};
-    Object.defineProperty(navigator, 'locks', {
-      configurable: true,
-      value: {
-        request: async (_key: string, callback: () => unknown) => {
-          if (delayHandoff)
-            await new Promise<void>((resolve) => {
-              finishHandoff = resolve;
-            });
-          return callback();
-        },
-      },
-    });
     const append = vi.fn(() => true);
     host.append = append;
     try {
@@ -3290,28 +3276,21 @@ describe('local diff notes', () => {
       const handoff = tab.getByRole('button', {
         name: 'Add 1 note to composer',
       }) as HTMLButtonElement;
-      const edit = () => tab.getByRole('button', { name: 'Edit note' }) as HTMLButtonElement;
       expect(handoff.disabled).toBe(false);
-      await click(edit());
+      await click(tab.getByRole('button', { name: 'Edit note' }));
       await fill(tab.getByRole('textbox', { name: /^Note$/ }), 'Water after the soil settles.');
       expect(handoff.disabled).toBe(true);
       await click(handoff);
       expect(append).not.toHaveBeenCalled();
       await click(tab.getByRole('button', { name: 'Save local note' }));
       expect(handoff.disabled).toBe(false);
-      delayHandoff = true;
       await click(handoff);
-      expect(handoff.disabled).toBe(true);
-      expect(edit().disabled).toBe(true);
-      await act(async () => finishHandoff());
       expect(append).toHaveBeenCalledExactlyOnceWith(
         expect.stringContaining('Water after the soil settles.')
       );
       expect(parseDiffNotes(localStorage.getItem(NOTES_KEY))).toEqual([]);
     } finally {
-      finishHandoff();
       host.append = undefined;
-      Reflect.deleteProperty(navigator, 'locks');
     }
   });
 

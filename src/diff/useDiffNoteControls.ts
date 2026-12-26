@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { isCommitSha, type PullRequestRef } from '../github';
 import type { ReviewThread } from '../reviewThreads';
-import { type DiffNoteEditorState } from './DiffNoteAnnotation';
+import type { DiffNoteEditorState } from './DiffNoteAnnotation';
 import {
   diffNoteExcerpt,
   diffNotesKey,
@@ -19,7 +19,6 @@ import {
   type DiffNote,
   type DiffNoteRange,
   type DiffNoteView,
-  type StoredDiffNote,
 } from './diffNotes';
 import { resolveFileDiffPath } from './diffRendering';
 import { placeAnnotations } from './threadAnnotations';
@@ -34,16 +33,6 @@ const draftChanges = new EventTarget();
 const subscribeDrafts = (listener: () => void) => {
   draftChanges.addEventListener('change', listener);
   return () => draftChanges.removeEventListener('change', listener);
-};
-
-export type NoteHeader = {
-  canAddNote(path: string): boolean;
-  selection: CodeViewLineSelection | null;
-  noteEditorOpen: boolean;
-  editDisabled: boolean;
-  addNote(path: string, range: SelectedLineRange | null, opener?: HTMLElement): void;
-  editNote(note: DiffNote, opener: HTMLElement): void;
-  removeNote(note: StoredDiffNote): void;
 };
 
 function noteRangeFromSelection(range: SelectedLineRange): DiffNoteRange {
@@ -79,8 +68,9 @@ export function useDiffNoteControls({
 }) {
   const client = useMatrixClient();
   const key = roomId ? diffNotesKey(roomId, pullRequest) : undefined;
-  const readDraft = () => (key === undefined ? undefined : draftsByClient.get(client)?.get(key));
-  const draft = useSyncExternalStore(subscribeDrafts, readDraft);
+  const draft = useSyncExternalStore(subscribeDrafts, () =>
+    key === undefined ? undefined : draftsByClient.get(client)?.get(key)
+  );
   const changeDraft = useCallback(
     (change: (current: DiffNoteEditorState | undefined) => DiffNoteEditorState | undefined) => {
       if (key === undefined) return;
@@ -98,8 +88,7 @@ export function useDiffNoteControls({
   );
   const openerRef = useRef<HTMLElement>(undefined);
   const { notes, store } = useDiffNotes(key);
-  const [handoffPending, setHandoffPending] = useState(false);
-  const [noteError, setNoteError] = useState<string>();
+  const [noteError, setNoteError] = useState<'invalidRange' | 'storageError'>();
   const shownByPath = useMemo(
     () => new Map(renderedDiffs.map((file) => [resolveFileDiffPath(file), file])),
     [renderedDiffs]
@@ -158,27 +147,22 @@ export function useDiffNoteControls({
   );
   const editNote = useCallback(
     (note: DiffNote, opener: HTMLElement) => {
-      if (handoffPending) return;
       openerRef.current = opener;
-      changeDraft((current) => current ?? { note, before: note });
+      changeDraft((current) => current ?? { note });
       setNoteError(undefined);
     },
-    [handoffPending, changeDraft]
+    [changeDraft]
   );
   const removeNote = useCallback(
-    async (note: StoredDiffNote) => {
-      if (!store) return;
-      const result = await store.remove(note);
-      setNoteError(result === 'saved' ? undefined : result);
+    (id: string) => {
+      if (store) setNoteError(store.remove(id) ? undefined : 'storageError');
     },
     [store]
   );
   const updateDraft = (fields: Partial<DiffNoteEditorState>) =>
-    changeDraft((current) =>
-      current?.note === draft?.note && current ? { ...current, ...fields } : current
-    );
+    changeDraft((current) => current && { ...current, ...fields });
   const closeNoteEditor = () => {
-    if (!draft || readDraft()?.note !== draft.note) return;
+    if (!draft) return;
     const opener = openerRef.current;
     (opener?.isConnected
       ? opener
@@ -198,25 +182,22 @@ export function useDiffNoteControls({
     [shownByPath, threads, notes, commitSha, viewKind, diffStyle]
   );
   const noteEditorOpen = !!draft;
-  const noteHeader = useMemo<NoteHeader>(
+  const noteHeader = useMemo(
     () => ({
       canAddNote,
       selection: noteSelection,
       noteEditorOpen,
-      editDisabled: noteEditorOpen || handoffPending,
       addNote,
       editNote,
       removeNote,
     }),
-    [canAddNote, noteSelection, noteEditorOpen, handoffPending, addNote, editNote, removeNote]
+    [canAddNote, noteSelection, noteEditorOpen, addNote, editNote, removeNote]
   );
   return {
     draft,
     updateDraft,
     notes,
     store,
-    handoffPending,
-    setHandoffPending,
     noteError,
     closeNoteEditor,
     noteHeader,
