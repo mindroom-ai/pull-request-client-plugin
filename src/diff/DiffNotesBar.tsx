@@ -25,12 +25,11 @@ export function DiffNotesBar({
   const reasonId = useId();
   const offDiffId = useId();
   const [open, setOpen] = useState(true);
-  const [status, setStatus] = useState<string>();
   const [feedback, setFeedback] = useState<{
-    notes: typeof notes;
-    result: 'copied' | 'copyFailed';
+    result: 'refused' | 'cleanupError' | 'copied' | 'copyFailed';
+    copiedBatch?: typeof notes;
   }>();
-  const message = status ?? (feedback?.notes === notes ? t(`notes.${feedback.result}`) : undefined);
+  const current = feedback?.copiedBatch && feedback.copiedBatch !== notes ? undefined : feedback;
   const reason = !append
     ? (phone && panel?.isOpen) || frame?.layout === 'filled'
       ? 'notes.panelCovers'
@@ -51,9 +50,8 @@ export function DiffNotesBar({
           aria-describedby={reason ? reasonId : undefined}
           onClick={() => {
             if (!append || editing) return;
-            setFeedback(undefined);
             const result = store.handoff(append);
-            setStatus(result && result !== 'added' ? t(`notes.${result}`) : undefined);
+            setFeedback(result && result !== 'added' ? { result } : undefined);
           }}
         >
           {t('notes.append', { count: notes.length })}
@@ -61,12 +59,12 @@ export function DiffNotesBar({
         <Button
           size="sm"
           onClick={async () => {
-            setStatus(undefined);
+            setFeedback(undefined);
             try {
               await navigator.clipboard.writeText(formatDiffNotes(notes));
-              setFeedback({ notes, result: 'copied' });
+              setFeedback({ copiedBatch: notes, result: 'copied' });
             } catch {
-              setFeedback({ notes, result: 'copyFailed' });
+              setFeedback({ copiedBatch: notes, result: 'copyFailed' });
             }
           }}
         >
@@ -78,9 +76,9 @@ export function DiffNotesBar({
           {t(reason)}
         </p>
       )}
-      {message && (
+      {current && (
         <p role="status" className="mrpr-status">
-          {message}
+          {t(`notes.${current.result}`)}
         </p>
       )}
       {offDiff.length > 0 && (

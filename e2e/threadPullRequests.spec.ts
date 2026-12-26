@@ -3065,12 +3065,16 @@ test('persists local diff notes, preserves their quotes after a push, and sends 
     element.dataset.pushCheck = 'original';
   });
   const folder = code.getByRole('treeitem', { name: 'garden', exact: true });
-  // The stacked tree starts collapsed; explicitly open and then collapse this folder.
+  // The stacked tree starts collapsed; keep it expanded to distinguish persistence from reset.
   await expect(folder).toHaveAttribute('aria-expanded', 'false');
   await folder.click();
   await expect(folder).toHaveAttribute('aria-expanded', 'true');
-  await folder.click();
-  await expect(folder).toHaveAttribute('aria-expanded', 'false');
+  const readScroll = () => diff.evaluate((element) => element.scrollTop);
+  await diff.evaluate((element) => element.scrollTo({ top: 96, behavior: 'instant' }));
+  await expect.poll(readScroll).toBeGreaterThanOrEqual(90);
+  const beforePush = await readScroll();
+  const expectScrollHeld = async () =>
+    expect(Math.abs((await readScroll()) - beforePush)).toBeLessThanOrEqual(3);
   const resume = push();
   await code.getByRole('button', { name: 'More actions' }).click();
   await page
@@ -3080,14 +3084,16 @@ test('persists local diff notes, preserves their quotes after a push, and sends 
   try {
     await expect(addFern).toHaveCount(0);
     await expect(diff).toHaveAttribute('data-push-check', 'original');
-    await expect(folder).toHaveAttribute('aria-expanded', 'false');
+    await expect(folder).toHaveAttribute('aria-expanded', 'true');
+    await expectScrollHeld();
   } finally {
     resume();
   }
   await expect(code.locator('[data-line]').filter({ hasText: 'pruneFern();' })).toBeVisible();
   await expect(diff).toHaveAttribute('data-push-check', 'original');
-  await expect(folder).toHaveAttribute('aria-expanded', 'false');
+  await expect(folder).toHaveAttribute('aria-expanded', 'true');
   await expect(addFern).toBeEnabled();
+  await expectScrollHeld();
   const notesBar = code.getByRole('region', { name: 'Local diff notes' });
   await expect(notesBar.getByText(fernNote)).toBeVisible();
   await expect(notesBar.getByText(sha).first()).toBeVisible();
