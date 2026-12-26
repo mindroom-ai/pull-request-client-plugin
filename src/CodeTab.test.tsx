@@ -288,6 +288,7 @@ vi.mock('@pierre/trees/react', async () => {
 const FILES_URL = 'https://github.com/mindroom-ai/mindroom-chat/pull/200/files';
 const NOTE_HEAD = 'a'.repeat(40);
 const REF = { owner: 'mindroom-ai', repo: 'mindroom-chat', number: 200 };
+const NOTES_KEY = `mindroom.plugin:%40plugin-tester%3Aexample.org/pull-requests/${diffNotesKey('!workshop:example.org', REF)}`;
 
 const file = (over: Partial<PullRequestFile> & Pick<PullRequestFile, 'path'>): PullRequestFile => ({
   previousPath: null,
@@ -2561,16 +2562,45 @@ describe('CodeTab', () => {
       expect(diffNames()).toEqual(['src/a.test.ts']);
     });
 
-    it('says so when only whitespace changed and whitespace changes are hidden', async () => {
-      const tab = await show({
-        files: [file({ path: 'src/a.ts', patch: '@@ -1 +1 @@\n-a  b\n+a b' })],
-      });
-      expect(diffNames()).toEqual(['src/a.ts']);
+    it('keeps saved notes accessible when only whitespace changed and whitespace is hidden', async () => {
+      const saved: DiffNote = {
+        id: 'tea-spacing',
+        path: 'tea.txt',
+        side: 'LEFT',
+        startLine: 1,
+        endLine: 1,
+        commitSha: NOTE_HEAD,
+        viewKind: 'pull-request',
+        codeExcerpt: 'mint  tea',
+        body: 'Should the menu use a single space?',
+      };
+      localStorage.setItem(NOTES_KEY, JSON.stringify([saved]));
+      const props = {
+        headSha: NOTE_HEAD,
+        files: [file({ path: saved.path, patch: '@@ -1 +1 @@\n-mint  tea\n+mint tea' })],
+      };
+      const tab = await show(props);
+      expect(tab.getByText(saved.body).closest('.mrpr-annotation')).toBeTruthy();
       await click(tab.getByRole('button', { name: 'Hide whitespace changes' }));
       expect(
         tab.getByText('Only whitespace changed, and whitespace changes are hidden.')
       ).toBeTruthy();
       expect(tab.queryByTestId('diff-view')).toBeNull();
+      const offDiff = tab.getByRole('article', { name: 'Local diff notes' });
+      expect(offDiff.closest('.mrpr-notes-bar')).toBeTruthy();
+      expect(offDiff.querySelector('pre')?.textContent).toBe(saved.codeExcerpt);
+      expect(offDiff.textContent).toContain(saved.commitSha);
+      expect(tab.getByRole('button', { name: 'Edit note' })).toBeTruthy();
+      expect(tab.getByRole('button', { name: 'Remove note' })).toBeTruthy();
+
+      tab.unmount();
+      const reloaded = await show(props);
+      expect(reloaded.queryByTestId('diff-view')).toBeNull();
+      expect(reloaded.getByText(saved.body).closest('.mrpr-notes-bar')).toBeTruthy();
+      await click(reloaded.getByRole('button', { name: 'Hide whitespace changes' }));
+      expect(reloaded.getByText(saved.body).closest('.mrpr-annotation')).toBeTruthy();
+      expect(reloaded.queryByRole('button', { name: '1 note outside this diff' })).toBeNull();
+      expect(parseDiffNotes(localStorage.getItem(NOTES_KEY))).toEqual([saved]);
     });
   });
 
@@ -3030,7 +3060,6 @@ describe('local diff notes', () => {
     patch: '@@ -4,2 +4,2 @@\n-old\n+fresh\n  green',
     sha: 'f'.repeat(40),
   });
-  const storage = `mindroom.plugin:%40plugin-tester%3Aexample.org/pull-requests/${diffNotesKey('!workshop:example.org', REF)}`;
   const fill = (field: HTMLElement, value: string) =>
     act(async () => {
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(
@@ -3062,7 +3091,7 @@ describe('local diff notes', () => {
     expect(tab.queryByTestId(`header:${path}`)).toBeNull();
     expect(body.value).toBe('Is this perennial?');
     await click(tab.getByRole('button', { name: 'Save local note' }));
-    const notes = parseDiffNotes(localStorage.getItem(storage));
+    const notes = parseDiffNotes(localStorage.getItem(NOTES_KEY));
     expect(notes).toMatchObject([
       {
         path,
@@ -3124,7 +3153,7 @@ describe('local diff notes', () => {
       codeExcerpt: 'fresh',
       body: 'Leave soil to settle.',
     };
-    localStorage.setItem(storage, JSON.stringify([saved]));
+    localStorage.setItem(NOTES_KEY, JSON.stringify([saved]));
     let delayHandoff = false;
     let finishHandoff: () => void = () => {};
     Object.defineProperty(navigator, 'locks', {
@@ -3163,7 +3192,7 @@ describe('local diff notes', () => {
       expect(append).toHaveBeenCalledExactlyOnceWith(
         expect.stringContaining('Water after the soil settles.')
       );
-      expect(parseDiffNotes(localStorage.getItem(storage))).toEqual([]);
+      expect(parseDiffNotes(localStorage.getItem(NOTES_KEY))).toEqual([]);
     } finally {
       finishHandoff();
       host.append = undefined;
@@ -3193,11 +3222,11 @@ describe('local diff notes', () => {
     const version = versionOf(path);
     await click(tab.getByRole('button', { name: 'Save local note' }));
     expect(versionOf(path)).not.toBe(version);
-    const [saved] = parseDiffNotes(localStorage.getItem(storage));
+    const [saved] = parseDiffNotes(localStorage.getItem(NOTES_KEY));
     expect(tab.getByText(saved!.body).closest('.mrpr-annotation')).toBeTruthy();
     await act(async () => {
-      localStorage.setItem(storage, JSON.stringify([{ ...saved, body: 'Compost is optional.' }]));
-      window.dispatchEvent(new StorageEvent('storage', { key: storage }));
+      localStorage.setItem(NOTES_KEY, JSON.stringify([{ ...saved, body: 'Compost is optional.' }]));
+      window.dispatchEvent(new StorageEvent('storage', { key: NOTES_KEY }));
     });
     expect(tab.queryByText(saved!.body)).toBeNull();
     expect(tab.getByText('Compost is optional.').closest('.mrpr-annotation')).toBeTruthy();

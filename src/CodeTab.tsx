@@ -140,6 +140,7 @@ const REPLACE_FILE_COUNTS_CSS = `
 }`;
 
 const NO_THREADS: ReviewThread[] = [];
+const NO_DIFFS: readonly FileDiffMetadata[] = [];
 const NO_FOLDS: FileDiffFoldChoices = new Map();
 // Matches `@container (min-inline-size: 640px)` in styles.css where the Files tree sits beside diffs.
 const WIDE_TREE_MIN_WIDTH = 640;
@@ -852,9 +853,32 @@ export function CodeTab({
     [shownDiffs, withoutDiff]
   );
 
+  // Nothing to show: the view has no file, every one is a hidden test, or only whitespace changed
+  // while whitespace changes are hidden.
+  const emptyNote = !viewFiles
+    ? undefined
+    : viewFiles.length === 0
+      ? t(shownCommit === undefined ? 'code.noChanges' : 'code.noCommitChanges')
+      : listed.length === 0
+        ? hiddenPresentNonTestCount > 0
+          ? t('code.distribution.noMatchingFiles')
+          : t('code.onlyTests')
+        : ignoreWhitespace &&
+            withoutDiff.length === 0 &&
+            shownDiffs.every(
+              (fileDiff) =>
+                fileDiff.hunks.length > 0 &&
+                fileDiff.hunks.every((hunk) => hunk.additionLines === 0 && hunk.deletionLines === 0)
+            )
+          ? t('code.onlyWhitespace')
+          : undefined;
+  const hasDiffs = Boolean(viewFiles && !emptyNote);
+
+  // An empty state replaces the viewer, even when the filtered patches still have hunks.
+  const renderedDiffs = hasDiffs ? shownDiffs : NO_DIFFS;
   const shownByPath = useMemo(
-    () => new Map(shownDiffs.map((file) => [resolveFileDiffPath(file), file])),
-    [shownDiffs]
+    () => new Map(renderedDiffs.map((file) => [resolveFileDiffPath(file), file])),
+    [renderedDiffs]
   );
   const [selectionState, setSelection] = useState<{
     scope: string;
@@ -934,15 +958,15 @@ export function CodeTab({
   const threadList = threads.status === 'success' ? threads.items : NO_THREADS;
   const placed = useMemo(
     () =>
-      placeAnnotations(shownDiffs, threadList, viewKind === 'commit', notes, {
+      placeAnnotations(renderedDiffs, threadList, viewKind === 'commit', notes, {
         commitSha: activeSha,
         viewKind,
       }),
-    [shownDiffs, threadList, notes, activeSha, viewKind]
+    [renderedDiffs, threadList, notes, activeSha, viewKind]
   );
   const items = useMemo(
     (): CodeViewDiffItem<LineGroup>[] =>
-      shownDiffs.map((fileDiff) => {
+      renderedDiffs.map((fileDiff) => {
         const path = resolveFileDiffPath(fileDiff);
         const annotations = placed.annotations.get(path) ?? [];
         const collapsed = collapsedOf(path);
@@ -960,7 +984,7 @@ export function CodeTab({
           ),
         };
       }),
-    [shownDiffs, placed, collapsedOf]
+    [renderedDiffs, placed, collapsedOf]
   );
   const statusByPath = useMemo(
     () => new Map((viewFiles ?? []).map((file) => [file.path, treeStatus(file.status)])),
@@ -1194,27 +1218,6 @@ export function CodeTab({
     [withoutDiff, t]
   );
 
-  // Nothing to show: the view has no file, every one is a hidden test, or only whitespace changed
-  // while whitespace changes are hidden.
-  const emptyNote = !viewFiles
-    ? undefined
-    : viewFiles.length === 0
-      ? t(shownCommit === undefined ? 'code.noChanges' : 'code.noCommitChanges')
-      : listed.length === 0
-        ? hiddenPresentNonTestCount > 0
-          ? t('code.distribution.noMatchingFiles')
-          : t('code.onlyTests')
-        : ignoreWhitespace &&
-            withoutDiff.length === 0 &&
-            shownDiffs.every(
-              (fileDiff) =>
-                fileDiff.hunks.length > 0 &&
-                fileDiff.hunks.every((hunk) => hunk.additionLines === 0 && hunk.deletionLines === 0)
-            )
-          ? t('code.onlyWhitespace')
-          : undefined;
-  const hasDiffs = Boolean(viewFiles && !emptyNote);
-
   // Give the stacked tree inside CodeView's auto-height header a concrete max-block-size derived
   // from the diffs viewport height (percentage max-block-size resolves to none there).
   useLayoutEffect(() => {
@@ -1444,7 +1447,7 @@ export function CodeTab({
               <TextWrap aria-hidden className="mrpr-button-icon" />
             </ToolbarButton>
           </span>
-          {items.length > 0 && !emptyNote ? (
+          {items.length > 0 ? (
             <ToolbarButton
               label={t(allFolded ? 'code.expandAll' : 'code.collapseAll')}
               onClick={() =>
@@ -1555,7 +1558,7 @@ export function CodeTab({
       {draft && <DiffNoteEditor draft={draft} onSave={store.save} onClose={closeNoteEditor} />}
       {/* Another view starts with the bar closed. */}
       <OffDiffThreads key={view} threads={placed.offDiff} />
-      {viewFiles && emptyNote ? (
+      {emptyNote ? (
         <div className="mrpr-panel-note">
           <p className="mrpr-status">{emptyNote}</p>
           {listed.length === 0 && hiddenPresentNonTestCount > 0 ? (
@@ -1564,7 +1567,7 @@ export function CodeTab({
             </button>
           ) : null}
         </div>
-      ) : viewFiles ? (
+      ) : hasDiffs ? (
         <div className="mrpr-code-body">
           {showSidebar ? (
             <FileTreeColumn>
