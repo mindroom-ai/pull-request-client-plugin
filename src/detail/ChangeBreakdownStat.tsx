@@ -34,12 +34,10 @@ export function changeBreakdown(files: PullRequestFile[]): Record<ChangedFileKin
 
 export function ChangeBreakdownStat({
   pullRequestRef,
-  headSha,
   additions,
   deletions,
 }: {
   pullRequestRef: PullRequestRef;
-  headSha: string;
   additions: number;
   deletions: number;
 }) {
@@ -50,7 +48,7 @@ export function ChangeBreakdownStat({
   const [requested, setRequested] = useState(false);
   const [anchor, setAnchor] = useState<RectCords>();
   // Files the Code tab loaded already are in the cache, so a disabled query still has them.
-  const query = usePullRequestFiles(pullRequestRef, headSha, requested);
+  const query = usePullRequestFiles(pullRequestRef, requested);
   const isOpen = !!anchor && !query.isError;
   useEffect(() => {
     const stat = statRef.current;

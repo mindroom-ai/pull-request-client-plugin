@@ -17,7 +17,7 @@ export type DiffNoteEditorState = Pick<
 };
 
 export type NoteActions = {
-  editDisabled: boolean;
+  draftId?: string;
   onEdit: (note: DiffNote, opener: HTMLElement) => void;
   onRemove: (id: string) => void;
 };
@@ -25,7 +25,7 @@ export type NoteActions = {
 export function DiffNoteAnnotation({
   note,
   offDiff,
-  editDisabled,
+  draftId,
   onEdit,
   onRemove,
 }: NoteActions & { note: DiffNote; offDiff?: boolean }) {
@@ -54,12 +54,20 @@ export function DiffNoteAnnotation({
         <Button
           fill="None"
           size="sm"
-          disabled={editDisabled}
-          onClick={(event) => onEdit(note, event.currentTarget)}
+          data-note-edit={note.id}
+          aria-disabled={draftId !== undefined}
+          onClick={(event) => {
+            if (draftId === undefined) onEdit(note, event.currentTarget);
+          }}
         >
           {t('notes.edit')}
         </Button>
-        <Button fill="None" size="sm" onClick={() => onRemove(note.id)}>
+        <Button
+          fill="None"
+          size="sm"
+          disabled={draftId === note.id}
+          onClick={() => onRemove(note.id)}
+        >
           {t('notes.remove')}
         </Button>
       </div>

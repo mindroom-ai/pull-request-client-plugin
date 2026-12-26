@@ -114,7 +114,8 @@ svg:is([data-change-icon], [data-rename-icon], [data-icon]) {
   height: 2rem !important;
   min-height: 2rem !important;
   padding-block: 0 !important;
-  padding-inline: 0.5rem 0.75rem !important;
+  --diffs-gap-inline: var(--mrpr-file-header-spacing, var(--diffs-gap-fallback));
+  padding-inline: var(--mrpr-file-header-spacing, 0.5rem 0.75rem) !important;
 }
 
 [data-diffs-header]:hover {

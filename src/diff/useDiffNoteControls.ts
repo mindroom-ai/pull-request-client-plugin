@@ -23,6 +23,7 @@ import {
   type DiffNoteView,
 } from './diffNotes';
 import { resolveFileDiffPath } from './diffRendering';
+import { notifyStorage, subscribeStorage } from './storageNotifications';
 import { placeAnnotations, type LineGroup } from './threadAnnotations';
 
 // Only open drafts live here, for the lifetime of the signed-in client in this tab.
@@ -31,11 +32,6 @@ const draftsByClient = new WeakMap<
   ReturnType<typeof useMatrixClient>,
   Map<string, DiffNoteEditorState>
 >();
-const draftChanges = new EventTarget();
-const subscribeDrafts = (listener: () => void) => {
-  draftChanges.addEventListener('change', listener);
-  return () => draftChanges.removeEventListener('change', listener);
-};
 
 function noteRangeFromSelection(range: SelectedLineRange): DiffNoteRange {
   // A note has one side. Start on the first line of a cross-column gesture and let the form
@@ -57,6 +53,7 @@ export function useDiffNoteControls({
   viewKind,
   diffStyle,
   viewerRef,
+  rootRef,
   diffsRef,
   foldButtonsRef,
 }: DiffNoteView & {
@@ -65,12 +62,13 @@ export function useDiffNoteControls({
   renderedDiffs: readonly FileDiffMetadata[];
   threads: readonly ReviewThread[];
   viewerRef: RefObject<CodeViewHandle<LineGroup, undefined> | null>;
+  rootRef: RefObject<HTMLDivElement | null>;
   diffsRef: RefObject<HTMLDivElement | null>;
   foldButtonsRef: RefObject<Map<string, HTMLButtonElement>>;
 }) {
   const client = useMatrixClient();
   const key = roomId ? diffNotesKey(roomId, pullRequest) : undefined;
-  const draft = useSyncExternalStore(subscribeDrafts, () =>
+  const draft = useSyncExternalStore(subscribeStorage, () =>
     key === undefined ? undefined : draftsByClient.get(client)?.get(key)
   );
   const changeDraft = useCallback(
@@ -84,13 +82,13 @@ export function useDiffNoteControls({
         drafts.set(key, next);
         draftsByClient.set(client, drafts);
       } else drafts.delete(key);
-      draftChanges.dispatchEvent(new Event('change'));
+      notifyStorage();
     },
     [client, key]
   );
   const openerRef = useRef<HTMLElement>(undefined);
   const { notes, store } = useDiffNotes(key);
-  const [noteError, setNoteError] = useState<'invalidRange' | 'storageError'>();
+  const [noteError, setNoteError] = useState(false);
   const shownByPath = useMemo(
     () => new Map(renderedDiffs.map((file) => [resolveFileDiffPath(file), file])),
     [renderedDiffs]
@@ -115,10 +113,6 @@ export function useDiffNoteControls({
         selected && (!opener || diffNoteExcerpt(file, selected) !== undefined)
           ? selected
           : { side: firstRight ? 'RIGHT' : 'LEFT', startLine: first, endLine: first };
-      if (diffNoteExcerpt(file, noteRange) === undefined) {
-        setNoteError('invalidRange');
-        return;
-      }
       openerRef.current = opener;
       changeDraft(
         (current) =>
@@ -135,7 +129,7 @@ export function useDiffNoteControls({
             body: '',
           }
       );
-      setNoteError(undefined);
+      setNoteError(false);
     },
     [shownByPath, commitSha, viewKind, noteActionsEnabled, changeDraft]
   );
@@ -146,13 +140,13 @@ export function useDiffNoteControls({
       changeDraft(
         (current) => current ?? { ...fields, start: String(startLine), end: String(endLine) }
       );
-      setNoteError(undefined);
+      setNoteError(false);
     },
     [changeDraft]
   );
   const removeNote = useCallback(
     (id: string) => {
-      if (store) setNoteError(store.remove(id) ? undefined : 'storageError');
+      if (store) setNoteError(!store.remove(id));
     },
     [store]
   );
@@ -161,22 +155,32 @@ export function useDiffNoteControls({
   const closeNoteEditor = () => {
     if (!draft) return;
     const opener = openerRef.current;
-    (opener?.isConnected
-      ? opener
-      : (foldButtonsRef.current.get(draft.path) ?? diffsRef.current)
-    )?.focus({ preventScroll: true });
+    const fallback = foldButtonsRef.current.get(draft.path) ?? diffsRef.current;
+    (opener?.isConnected ? opener : fallback)?.focus({ preventScroll: true });
     changeDraft(() => undefined);
     viewerRef.current?.clearSelectedLines();
+    // Saving can replace the Edit button when Pierre redraws the saved note's row.
+    if (!draft.file)
+      requestAnimationFrame(() => {
+        const root = rootRef.current;
+        if (!root || opener?.isConnected) return;
+        const { activeElement, body } = root.ownerDocument;
+        if (activeElement !== body && activeElement !== fallback) return;
+        const edit = [...root.querySelectorAll<HTMLButtonElement>('[data-note-edit]')].find(
+          (button) => button.dataset.noteEdit === draft.id
+        );
+        (edit ?? fallback)?.focus({ preventScroll: true });
+      });
   };
   const placed = useMemo(
     () => placeAnnotations(shownByPath, threads, notes, { commitSha, viewKind, diffStyle }),
     [shownByPath, threads, notes, commitSha, viewKind, diffStyle]
   );
-  const noteEditorOpen = !!draft;
+  const draftId = draft?.id;
   const noteHeader = useMemo(
     () => ({
       canAddNote,
-      noteEditorOpen,
+      draftId,
       addNote(path: string, opener: HTMLElement) {
         const selection = viewerRef.current?.getSelectedLines();
         startNote(path, selection?.id === path ? selection.range : null, opener);
@@ -184,7 +188,7 @@ export function useDiffNoteControls({
       editNote,
       removeNote,
     }),
-    [canAddNote, noteEditorOpen, viewerRef, startNote, editNote, removeNote]
+    [canAddNote, draftId, viewerRef, startNote, editNote, removeNote]
   );
   return {
     draft,

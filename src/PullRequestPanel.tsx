@@ -404,7 +404,6 @@ function Header({
             </span>
             <ChangeBreakdownStat
               pullRequestRef={ref}
-              headSha={pr.headSha}
               additions={pr.additions}
               deletions={pr.deletions}
             />
@@ -467,7 +466,12 @@ function Files({
   commit: string | undefined;
   onCommitChange: (sha: string | undefined) => void;
 }) {
-  const query = usePullRequestFiles(pullRequest, headSha, true);
+  const query = usePullRequestFiles(pullRequest, true);
+  const batch = query.data;
+  // Deletion-only diffs name only the base, so use the PR head.
+  const filesSha =
+    batch?.commitSha ??
+    (batch?.files.every((file) => file.status === 'removed') ? headSha : undefined);
   const reviewComments = useReviewComments(pullRequest, true);
   const commits = useCommits(pullRequest, true);
   const threads = useMemo(
@@ -479,9 +483,9 @@ function Files({
       // The tab's own state, such as its open bar, folds and selector, is one pull request's.
       key={JSON.stringify([notesRoomId, pullRequestUrl(pullRequest)])}
       notesRoomId={notesRoomId}
-      headSha={!query.isError && query.data?.matchesHead ? headSha : ''}
+      filesSha={filesSha}
       pullRequest={pullRequest}
-      files={query.data?.files}
+      files={batch?.files}
       filesError={
         query.isError ? { error: query.error, retry: () => void query.refetch() } : undefined
       }

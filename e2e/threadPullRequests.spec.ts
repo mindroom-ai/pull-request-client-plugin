@@ -2975,8 +2975,12 @@ const stubNoteDiff = async (page: Page) => {
   const pull = PULLS.sessionStore;
   const url = `https://api.github.com${pullPath(pull)}`;
   let pushed = false;
+  const pushedTitle = `${pull.title} (updated)`;
   await page.route(url, (route) =>
-    route.fulfill({ headers: CORS, json: apiPull(pull, pushed ? updatedSha(pull) : headSha(pull)) })
+    route.fulfill({
+      headers: CORS,
+      json: pushed ? { ...apiPull(pull, updatedSha(pull)), title: pushedTitle } : apiPull(pull),
+    })
   );
   let filesReady: Promise<void> | undefined;
   await page.route(`${url}/files?**`, async (route) => {
@@ -3006,19 +3010,61 @@ const stubNoteDiff = async (page: Page) => {
       return resume;
     },
     sha: headSha(pull),
+    pushedSha: updatedSha(pull),
+    pushedTitle,
   };
 };
+
+test('keeps the filename and an accessible Add note action in a narrow diff', async ({ page }) => {
+  const { openCode } = await stubNoteDiff(page);
+  await openRoom(page);
+  await openCode();
+  const code = panel(page);
+  const resize = page.getByRole('separator', { name: /Resize pull request/i });
+  await resize.press('Home');
+  await resize.press('ArrowLeft');
+  await expect(resize).toHaveAttribute('aria-valuenow', '220');
+  const diff = code.locator('.mrpr-diff-view');
+  const width = () => diff.evaluate((element) => element.clientWidth);
+  await expect.poll(width).toBeLessThanOrEqual(250);
+  expect(await width()).toBeGreaterThanOrEqual(190);
+  const add = code.getByRole('button', { name: 'Add note for garden/fern.ts' });
+  await expect(add).toBeVisible();
+  const title = diff.locator('[data-title]').filter({ hasText: 'fern.ts' }).first();
+  await expect
+    .poll(() =>
+      title.evaluate((element) => {
+        const text = element.querySelector('bdi')!.firstChild!;
+        const end = text.textContent!.length;
+        const basename = document.createRange();
+        basename.setStart(text, end - 'fern.ts'.length);
+        basename.setEnd(text, end);
+        const ellipsis = parseFloat(getComputedStyle(element).fontSize);
+        return element.clientWidth - basename.getBoundingClientRect().width - ellipsis;
+      })
+    )
+    .toBeGreaterThanOrEqual(0);
+  await expect(add.getByText('Add note')).toBeHidden();
+  expect((await add.boundingBox())?.width).toBeGreaterThanOrEqual(32);
+  await shot(page, 'b2-narrow-panel');
+  await add.click();
+  await expect(code.getByRole('form', { name: 'Add note' })).toBeVisible();
+});
 
 test('persists local diff notes, preserves their quotes after a push, and sends one composer batch', async ({
   page,
 }) => {
   test.setTimeout(3 * 60_000);
-  const { openCode, push, sha, writes, unanswered } = await stubNoteDiff(page);
+  const { openCode, push, sha, pushedSha, pushedTitle, writes, unanswered } =
+    await stubNoteDiff(page);
   await openRoom(page);
   await openCode();
   const code = panel(page);
   const fernNote = 'Document the fern watering interval.';
   const mossNote = 'Is daily misting enough for moss?';
+  const editedMossNote = 'Try misting the moss every other day.';
+  const pendingNote = 'Label the planting step.';
+  const freshNote = 'Label the pruning step.';
   const fernMeta = code.locator('.mrpr-file-meta').filter({
     has: page.getByRole('button', { name: 'Add note for garden/fern.ts' }),
   });
@@ -3055,10 +3101,23 @@ test('persists local diff notes, preserves their quotes after a push, and sends 
   await code.getByRole('button', { name: 'Close pull request panel' }).click();
   await page.goto(`/home/${encodeURIComponent(roomId)}`);
   await openCode();
-  const add = code.getByRole('button', { name: 'Add 2 notes to composer' });
-  await expect(add).toBeEnabled();
+  await expect(code.getByRole('button', { name: 'Add 2 notes to composer' })).toBeEnabled();
   await expect(code.locator('.mrpr-annotation').getByText(fernNote)).toBeVisible();
   await expect(code.locator('.mrpr-annotation').getByText(mossNote)).toBeVisible();
+
+  const editMoss = code
+    .locator('.mrpr-annotation')
+    .filter({ hasText: mossNote })
+    .getByRole('button', { name: 'Edit note' });
+  await editMoss.click();
+  await noteInput.fill(editedMossNote);
+  await code.getByRole('button', { name: 'Save local note' }).click();
+  await expect(
+    code
+      .locator('.mrpr-annotation')
+      .filter({ hasText: editedMossNote })
+      .getByRole('button', { name: 'Edit note' })
+  ).toBeFocused();
 
   const diff = code.locator('.mrpr-diff-view');
   await diff.evaluate((element) => {
@@ -3082,9 +3141,22 @@ test('persists local diff notes, preserves their quotes after a push, and sends 
     .getByRole('menuitem', { name: 'Refresh' })
     .click();
   try {
-    await expect(addFern).toHaveCount(0);
+    await expect(code.getByText(pushedTitle, { exact: true })).toBeVisible();
+    await expect(addFern).toBeEnabled();
     await expect(diff).toHaveAttribute('data-push-check', 'original');
     await expect(folder).toHaveAttribute('aria-expanded', 'true');
+    await expectScrollHeld();
+    await addFern.click();
+    await expect(
+      code.getByRole('form', { name: 'Add note' }).getByText(sha, { exact: true })
+    ).toBeVisible();
+    await noteInput.fill(pendingNote);
+    await code.getByRole('button', { name: 'Save local note' }).click();
+    // Note creation can scroll the row; check the refetch from the same nonzero position.
+    await diff.evaluate(
+      (element, top) => element.scrollTo({ top, behavior: 'instant' }),
+      beforePush
+    );
     await expectScrollHeld();
   } finally {
     resume();
@@ -3099,9 +3171,17 @@ test('persists local diff notes, preserves their quotes after a push, and sends 
   await expect(notesBar.getByText(sha).first()).toBeVisible();
   await expect(notesBar.locator('pre').first()).toHaveText(/plantFern\(\);\s+waterFern\(\);/);
   await expect(code.locator('.mrpr-annotation').getByText(fernNote)).toHaveCount(0);
-  await expect(code.locator('.mrpr-annotation').getByText(mossNote)).toBeVisible();
-  await expect(notesBar.getByText(mossNote)).toHaveCount(0);
+  await expect(code.locator('.mrpr-annotation').getByText(editedMossNote)).toBeVisible();
+  await expect(notesBar.getByText(editedMossNote)).toHaveCount(0);
+  await expect(notesBar.getByText(pendingNote)).toBeVisible();
   await shot(page, 'b2-notes-after-push');
+  await addFern.click();
+  await expect(
+    code.getByRole('form', { name: 'Add note' }).getByText(pushedSha, { exact: true })
+  ).toBeVisible();
+  await noteInput.fill(freshNote);
+  await code.getByRole('button', { name: 'Save local note' }).click();
+  await expect(code.locator('.mrpr-annotation').getByText(freshNote)).toBeVisible();
 
   const sent: { body?: string; 'm.relates_to'?: unknown }[] = [];
   page.on('request', (request) => {
@@ -3113,7 +3193,7 @@ test('persists local diff notes, preserves their quotes after a push, and sends 
       if (typeof content?.body === 'string' && content.body.includes(fernNote)) sent.push(content);
     }
   });
-  await add.click();
+  await code.getByRole('button', { name: 'Add 4 notes to composer' }).click();
   const thread = page.getByTestId('thread-column');
   const composer = thread.locator('[data-editable-name="RoomInput"]');
   await expect(composer).toBeFocused();
@@ -3133,7 +3213,21 @@ test('persists local diff notes, preserves their quotes after a push, and sends 
     '```',
     'oldMoss();',
     '```',
-    `> ${mossNote}`,
+    `> ${editedMossNote}`,
+    '### ` garden/fern.ts `',
+    'Lines: 4 (RIGHT)',
+    `Commit: ${sha} (PR diff)`,
+    '```',
+    'plantFern();',
+    '```',
+    `> ${pendingNote}`,
+    '### ` garden/fern.ts `',
+    'Lines: 4 (RIGHT)',
+    `Commit: ${pushedSha} (PR diff)`,
+    '```',
+    'pruneFern();',
+    '```',
+    `> ${freshNote}`,
   ]);
   expect(sent).toHaveLength(0);
   await shot(page, 'b2-composer');
@@ -3142,7 +3236,7 @@ test('persists local diff notes, preserves their quotes after a push, and sends 
     .poll(() => sent)
     .toEqual([
       expect.objectContaining({
-        body: expect.stringContaining(`> ${mossNote}`),
+        body: expect.stringContaining(`> ${freshNote}`),
         'm.relates_to': expect.objectContaining({ rel_type: 'm.thread', event_id: roots.sessions }),
       }),
     ]);

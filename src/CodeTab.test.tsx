@@ -399,7 +399,8 @@ type Options = {
   pullRequest?: PullRequestRef;
   headSha?: string;
   themeKind?: 'light' | 'dark';
-  files?: PullRequestFile[];
+  files?: PullRequestFile[] | null;
+  filesError?: { error: unknown; retry: () => void };
   threads?: ListState<ReviewThread>;
   commits?: ListState<Commit>;
   commit?: string;
@@ -412,7 +413,8 @@ function Holder({
   pullRequest = REF,
   notesRoomId = '!workshop:example.org',
   headSha = '',
-  files,
+  files = FILES,
+  filesError,
   threads,
   commits,
   initial,
@@ -423,9 +425,10 @@ function Holder({
   return (
     <CodeTab
       notesRoomId={notesRoomId}
-      headSha={headSha}
+      filesSha={headSha}
       pullRequest={pullRequest}
-      files={files ?? FILES}
+      files={files ?? undefined}
+      filesError={filesError}
       threads={threads ?? loaded<ReviewThread>([])}
       commits={commits ?? loaded(COMMITS)}
       commit={chosen}
@@ -1030,7 +1033,7 @@ describe('CodeTab', () => {
       const client = new QueryClient();
       const shaOfCommit = commit(2).sha;
       const Probe = () => {
-        usePullRequestFiles(REF, '', true);
+        usePullRequestFiles(REF, true);
         return null;
       };
       fetchMock.mockImplementation(async (url) => {
@@ -1048,7 +1051,7 @@ describe('CodeTab', () => {
       const tab = await show({ commit: shaOfCommit }, client);
       await tab.findByText('2 files');
       const queries = client.getQueryCache().findAll({ queryKey: ['pull-requests', 'pr'] });
-      const prFiles = queries.find((query) => query.queryKey.at(-2) === 'files');
+      const prFiles = queries.find((query) => query.queryKey.at(-1) === 'files');
       const commitFiles = queries.find((query) => query.queryKey.at(-2) === 'commit-files');
       expect(prFiles?.gcTime).toBe(60_000);
       expect(commitFiles?.gcTime).toBe(60_000);
@@ -2609,7 +2612,7 @@ describe('CodeTab', () => {
       expect(reloaded.getByText(saved.body).closest('.mrpr-notes-bar')).toBeTruthy();
       await click(reloaded.getByRole('button', { name: 'Hide whitespace changes' }));
       expect(reloaded.getByText(saved.body).closest('.mrpr-annotation')).toBeTruthy();
-      expect(reloaded.queryByRole('button', { name: '1 note outside this diff' })).toBeNull();
+      expect(reloaded.queryByText('1 note outside this diff')).toBeNull();
       expect(parseDiffNotes(localStorage.getItem(NOTES_KEY))).toEqual([saved]);
     });
   });
@@ -2763,7 +2766,7 @@ describe('CodeTab', () => {
         return (
           <CodeTab
             notesRoomId="!workshop:example.org"
-            headSha=""
+            filesSha={undefined}
             pullRequest={REF}
             files={list}
             threads={loaded<ReviewThread>([])}
@@ -3095,6 +3098,67 @@ describe('local diff notes', () => {
       field.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
+  it.each(['loading', 'error'])('does not decide placement while files are %s', async (status) => {
+    localStorage.setItem(NOTES_KEY, JSON.stringify([seedlingNote]));
+    const retry = vi.fn();
+    const tab = await show({
+      headSha: NOTE_HEAD,
+      files: null,
+      filesError: status === 'error' ? { error: new GitHubError('failed', 500), retry } : undefined,
+      threads: loaded([thread(7)]),
+    });
+    expect(
+      tab.getByText(status === 'error' ? 'GitHub answered with status 500.' : 'Loading files')
+    ).toBeTruthy();
+    if (status === 'error') {
+      await click(tab.getByRole('button', { name: 'Try again' }));
+      expect(retry).toHaveBeenCalledOnce();
+    }
+    expect(tab.getByRole('button', { name: 'Copy notes' })).toBeTruthy();
+    expect(tab.queryByText(/^Conversations not on/)).toBeNull();
+    expect(tab.queryByText('1 note outside this diff')).toBeNull();
+  });
+
+  describe.each(['inline', 'off-diff'])('%s existing note', (placement) => {
+    const open = async () => {
+      localStorage.setItem(NOTES_KEY, JSON.stringify([seedlingNote]));
+      const tab = await show({ headSha: NOTE_HEAD, files: placement === 'inline' ? [source] : [] });
+      await click(tab.getByRole('button', { name: 'Edit note' }));
+      return tab;
+    };
+
+    it.each(['Save local note', 'Cancel', 'Escape'])(
+      'returns focus to Edit after %s',
+      async (action) => {
+        const tab = await open();
+        const text = tab.getByRole('textbox', { name: /^Note$/ });
+        await fill(text, 'New watering instructions.');
+        expect(document.activeElement).toBe(text);
+        if (action === 'Escape') {
+          await act(async () =>
+            text.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+          );
+        } else {
+          await click(tab.getByRole('button', { name: action }));
+        }
+        expect(tab.queryByRole('textbox', { name: /^Note$/ })).toBeNull();
+        expect(document.activeElement).toBe(tab.getByRole('button', { name: 'Edit note' }));
+      }
+    );
+
+    it('disables Remove only for the note being edited', async () => {
+      const tab = await open();
+      const remove = tab.getByRole('button', { name: 'Remove note' }) as HTMLButtonElement;
+      expect(remove.disabled).toBe(true);
+      await click(remove);
+      expect(parseDiffNotes(localStorage.getItem(NOTES_KEY))).toEqual([seedlingNote]);
+      await click(tab.getByRole('button', { name: 'Cancel' }));
+      expect((tab.getByRole('button', { name: 'Remove note' }) as HTMLButtonElement).disabled).toBe(
+        false
+      );
+    });
+  });
+
   it('moves a LEFT range off-diff when stacked whitespace filtering displays different text', async () => {
     const left: DiffNote = {
       id: 'tea-range',
@@ -3196,9 +3260,11 @@ describe('local diff notes', () => {
     const edits = tab.getAllByRole('button', { name: 'Edit note' }) as HTMLButtonElement[];
     expect(edits).toHaveLength(2);
     await click(tab.getByRole('button', { name: `Add note for ${path}` }));
-    expect(edits.map((button) => button.disabled)).toEqual([true, true]);
+    expect(edits.map((button) => button.getAttribute('aria-disabled'))).toEqual(['true', 'true']);
+    await click(edits[0]!);
+    expect(tab.getByRole('form', { name: 'Add note' })).toBeTruthy();
     await click(tab.getByRole('button', { name: 'Cancel' }));
-    expect(edits.map((button) => button.disabled)).toEqual([false, false]);
+    expect(edits.map((button) => button.getAttribute('aria-disabled'))).toEqual(['false', 'false']);
   });
 
   it('opens from the header, retains draft text when its diff goes away, and keeps the original quote after a push and reload', async () => {
@@ -3249,7 +3315,7 @@ describe('local diff notes', () => {
     expect(annotationsOf(path)).toEqual([]);
   });
 
-  it('does not offer a selection note for expanded context or a range spanning a patch gap', async () => {
+  it('validates unavailable selections in the form and lets the header start a valid range', async () => {
     const tab = await show({
       headSha: NOTE_HEAD,
       files: [{ ...source, patch: `${source.patch}\n@@ -20 +20 @@\n-old oak\n+new oak` }],
@@ -3261,7 +3327,11 @@ describe('local diff notes', () => {
     ] as const) {
       const range = { start, end, side: 'additions' as const };
       await act(async () => clickGutter(range, { item: { id: path } }));
-      expect(tab.queryByRole('form', { name: 'Add note' })).toBeNull();
+      await fill(tab.getByRole('textbox', { name: /^Note$/ }), 'Check this range.');
+      await click(tab.getByRole('button', { name: 'Save local note' }));
+      expect(tab.getByRole('alert').textContent).toMatch(/range/i);
+      expect(parseDiffNotes(localStorage.getItem(NOTES_KEY))).toEqual([]);
+      await click(tab.getByRole('button', { name: 'Cancel' }));
       view.selection = { id: path, range };
       await click(tab.getByRole('button', { name: `Add note for ${path}` }));
       expect((tab.getByRole('textbox', { name: 'Start line' }) as HTMLInputElement).value).toBe(

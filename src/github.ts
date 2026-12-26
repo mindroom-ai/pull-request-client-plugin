@@ -573,26 +573,25 @@ function mapFiles(raw: unknown, url: string): PullRequestFile[] {
 export async function fetchPullRequestFiles(
   ref: PullRequestRef,
   token: GitHubAuth | undefined,
-  signal?: AbortSignal,
-  head = ''
-): Promise<{ files: PullRequestFile[]; matchesHead: boolean }> {
+  signal?: AbortSignal
+): Promise<{ files: PullRequestFile[]; commitSha: string | undefined }> {
   const url = `${pullRequestUrl(ref)}/files`;
   const files: PullRequestFile[] = [];
-  let matchesHead = isCommitSha(head);
+  const refs = new Set<string | undefined>();
   for (let page = 1; page <= MAX_PAGES; page += 1) {
     const path = `${repoPath(ref)}/pulls/${ref.number}/files?per_page=${PAGE_SIZE}&page=${page}`;
     const raw = await getJson(path, token, signal);
     if (!Array.isArray(raw)) throw new GitHubError('failed', 200);
-    // Deletions' Contents URLs name the base, so ignore them when checking for a different head.
-    matchesHead &&= !list(raw).some((file) => {
-      if (file.status === 'removed') return false;
+    // Deleted files name the base commit, not the code on the head side of the diff.
+    for (const file of list(raw)) {
+      if (file.status === 'removed') continue;
       const ref = new URLSearchParams(text(file.contents_url).split('?')[1]).get('ref');
-      return isCommitSha(ref) && ref !== head;
-    });
+      refs.add(isCommitSha(ref) ? ref.toLowerCase() : undefined);
+    }
     files.push(...mapFiles(raw, url));
     if (raw.length < PAGE_SIZE) break;
   }
-  return { files, matchesHead };
+  return { files, commitSha: refs.size === 1 ? refs.values().next().value : undefined };
 }
 
 /**

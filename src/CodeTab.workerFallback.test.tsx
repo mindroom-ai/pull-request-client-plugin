@@ -49,7 +49,7 @@ function renderCodeTab() {
       <GitHubServerContext.Provider value={{ server: undefined, pending: false }}>
         <CodeTab
           notesRoomId="!workshop:example.org"
-          headSha=""
+          filesSha={undefined}
           pullRequest={{ owner: 'mindroom-ai', repo: 'mindroom-chat', number: 200 }}
           files={[
             {

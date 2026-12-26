@@ -321,6 +321,7 @@
 }
 
 .mrpr-code-diffs {
+  container: mrpr-diff / inline-size;
   position: relative;
   flex: 1;
   min-block-size: 0;
@@ -622,8 +623,37 @@
   padding-inline: 0.375rem;
   font-size: inherit;
 }
-.mrpr-add-note > * {
+.mrpr-add-note-label {
   white-space: nowrap;
+}
+.mrpr-add-note-icon {
+  display: none;
+}
+@container mrpr-diff (max-width: 20rem) {
+  .mrpr-file-meta:has(.mrpr-add-note) {
+    gap: 0.25rem;
+  }
+  .mrpr-file-meta:has(.mrpr-add-note) .mrpr-viewed {
+    min-inline-size: 0;
+    padding-inline: 0;
+  }
+  .mrpr-file-meta .mrpr-add-note {
+    min-inline-size: 2rem;
+  }
+  .mrpr-add-note-label {
+    display: none;
+  }
+  .mrpr-add-note-icon {
+    display: block;
+  }
+}
+@container mrpr-diff (max-width: 15rem) {
+  .mrpr-diff-view:has(.mrpr-add-note) {
+    --mrpr-file-header-spacing: 0.125rem;
+  }
+  .mrpr-file-meta:has(.mrpr-add-note) .mrpr-diffstat {
+    display: none;
+  }
 }
 .mrpr-file-meta .mrpr-diffstat {
   font-family: var(--pr-font-mono);
@@ -3603,9 +3633,13 @@ button.mrpr-thread-menu-item[aria-current='true'] .mrpr-details-title {
 .mrpr-note-range > :first-child {
   flex: 2;
 }
-.mrpr-notes-off-diff:not([hidden]) {
-  display: grid;
-  gap: 0.375rem;
+.mrpr-notes-off-diff > summary {
+  padding: 0.375rem;
+  color: var(--pr-muted);
+  cursor: pointer;
+}
+.mrpr-notes-off-diff > summary:hover {
+  color: var(--pr-fg);
 }
 .mrpr-diff-note {
   padding: 0.5rem 0.75rem;

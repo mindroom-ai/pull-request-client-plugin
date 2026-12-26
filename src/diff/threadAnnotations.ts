@@ -93,24 +93,5 @@ export function placeAnnotations(
  * when its version changes, so the version is made from this.
  */
 export function annotationsKey(annotations: readonly LineAnnotation[]): string {
-  return annotations
-    .map(
-      ({ side, lineNumber, metadata }) =>
-        `${side}:${lineNumber}:${metadata.threads
-          .map(
-            (thread) =>
-              `${thread.id}:${thread.comments
-                .map(
-                  (comment) =>
-                    `${comment.id}:${comment.author?.login ?? ''}:${comment.createdAt}:${
-                      comment.body
-                    }:${comment.reactions
-                      .map((reaction) => `${reaction.content}:${reaction.count}`)
-                      .join(',')}`
-                )
-                .join(';')}`
-          )
-          .join(',')}:${JSON.stringify(metadata.notes)}`
-    )
-    .join('|');
+  return JSON.stringify(annotations);
 }

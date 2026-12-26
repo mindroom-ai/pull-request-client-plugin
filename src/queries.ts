@@ -434,32 +434,12 @@ export function usePullRequests(refs: readonly PullRequestRef[], options: Refetc
 // Evict closed PR and commit file lists after a minute instead of retaining large patches for 5m.
 const FILES_GC_TIME = 60_000;
 
-export function usePullRequestFiles(
-  ref: PullRequestRef | undefined,
-  headSha: string,
-  enabled: boolean
-) {
+export function usePullRequestFiles(ref: PullRequestRef | undefined, enabled: boolean) {
   const access = useGitHubAccess();
-  const client = useQueryClient();
-  const filesKey = [...keyOf(ref, access.key), 'files'] as const;
   return useQuery({
-    queryKey: [...filesKey, headSha] as const,
-    // Keep the previous files through loading and errors, like a refetch on the same key.
-    // Seed as stale and read-only: only the new head's own read can enable notes.
-    initialData: () => {
-      const previous = client
-        .getQueryCache()
-        .findAll({ queryKey: filesKey })
-        .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
-        .find((query) => query.state.data !== undefined);
-      const data =
-        previous &&
-        client.getQueryData<Awaited<ReturnType<typeof fetchPullRequestFiles>>>(previous.queryKey);
-      return data && { ...data, matchesHead: false };
-    },
-    initialDataUpdatedAt: 0,
+    queryKey: [...keyOf(ref, access.key), 'files'] as const,
     queryFn: ({ signal }) =>
-      fetchPullRequestFiles(ref as PullRequestRef, access.authFor(access.key), signal, headSha),
+      fetchPullRequestFiles(ref as PullRequestRef, access.authFor(access.key), signal),
     enabled: enabled && ref !== undefined && !access.pending,
     staleTime: STALE_TIME,
     gcTime: FILES_GC_TIME,

@@ -39,7 +39,7 @@ vi.mock('./CodeTab', async () => {
   return {
     CodeTab: function CodeTab(props: {
       notesRoomId: string | null;
-      headSha: string;
+      filesSha: string | undefined;
       files?: { path: string }[];
       filesError?: { error: unknown; retry: () => void };
       threads: List;
@@ -68,7 +68,7 @@ vi.mock('./CodeTab', async () => {
               <li key={file.path}>{file.path}</li>
             ))}
           </ul>
-          <p data-testid="notes-head">{props.headSha}</p>
+          <p data-testid="notes-head">{props.filesSha}</p>
           <p data-testid="notes-room">{props.notesRoomId ?? 'No room'}</p>
           <p data-testid="code-threads">{listed(props.threads, 'id')}</p>
           <p data-testid="code-commits">{listed(props.commits, 'sha')}</p>
@@ -377,7 +377,7 @@ describe('PullRequestPanel', () => {
     expect(filesRequests()).toHaveLength(1);
   });
 
-  it('keeps the Code files mounted when the summary reports a new head and the files read fails', async () => {
+  it('keeps the Code files and their own SHA when the summary changes and a file refresh fails', async () => {
     const ref = { owner: 'acme', repo: 'garden', number: 8 };
     const previous = 'a'.repeat(40);
     let head = previous;
@@ -386,7 +386,13 @@ describe('PullRequestPanel', () => {
       if (!url.includes('/files?'))
         return respond(pull({ title: 'Review garden changes', head: { sha: head } }));
       return head === previous
-        ? respond([{ filename: 'garden/fern.ts', status: 'modified' }])
+        ? respond([
+            {
+              filename: 'garden/fern.ts',
+              status: 'modified',
+              contents_url: `https://api.github.com/repos/acme/garden/contents/garden/fern.ts?ref=${previous}`,
+            },
+          ])
         : new Promise<Response>((resolve) => {
             finish = resolve;
           });
@@ -398,21 +404,59 @@ describe('PullRequestPanel', () => {
     expect(view.getByTestId('notes-head').textContent).toBe(previous);
 
     head = 'b'.repeat(40);
-    // Only the summary was refreshed. The changed head should start its own files read.
     await act(async () => {
       await client.invalidateQueries({ queryKey: [...pullRequestKey(ref), false], exact: true });
     });
+    expect(filesRequests()).toHaveLength(1);
+    expect(view.getByTestId('notes-head').textContent).toBe(previous);
+
+    const filesKey = [...pullRequestKey(ref), false, 'files'];
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: filesKey, exact: true });
+    });
     await waitUntil(() => expect(filesRequests()).toHaveLength(2));
     expect(view.queryByText('garden/fern.ts')).toBe(file);
-    expect(view.getByTestId('notes-head').textContent).toBe('');
+    expect(view.getByTestId('notes-head').textContent).toBe(previous);
 
     await act(async () => finish(respond({}, 404)));
-    await waitUntil(() => {
-      const files = client.getQueryState([...pullRequestKey(ref), false, 'files', head]);
-      expect(files?.status).toBe('error');
-    });
+    await waitUntil(() => expect(client.getQueryState(filesKey)?.status).toBe('error'));
     expect(view.queryByText('garden/fern.ts')).toBe(file);
-    expect(view.getByTestId('notes-head').textContent).toBe('');
+    expect(view.getByTestId('notes-head').textContent).toBe(previous);
+  });
+
+  it('uses the summary head only for deletion-only files, not mixed refs or missing provenance', async () => {
+    const ref = { owner: 'acme', repo: 'garden', number: 8 };
+    const head = 'a'.repeat(40);
+    const file = (name: string, status: string, sha?: string) => ({
+      filename: name,
+      status,
+      contents_url: sha && `https://api.github.com/repos/acme/garden/contents/${name}?ref=${sha}`,
+    });
+    const removed = file('moss.ts', 'removed', 'f'.repeat(40));
+    const fern = file('fern.ts', 'modified', 'b'.repeat(40));
+    let files = [removed];
+    fetchMock.mockImplementation(async (url) =>
+      url.includes('/files?') ? respond(files) : respond(pull({ head: { sha: head } }))
+    );
+    const view = await show(ref);
+    await click(await view.findByRole('tab', { name: 'Code' }));
+    await view.findByText('moss.ts');
+    expect(view.getByTestId('notes-head').textContent).toBe(head);
+
+    for (const [batch, sha] of [
+      [[removed, fern, file('oak.ts', 'modified', head)], ''],
+      [[removed, fern, file('oak.ts', 'modified')], ''],
+      [[removed, fern], 'b'.repeat(40)],
+    ] as const) {
+      files = [...batch];
+      await act(async () => {
+        await client.invalidateQueries({
+          queryKey: [...pullRequestKey(ref), false, 'files'],
+          exact: true,
+        });
+      });
+      await waitUntil(() => expect(view.getByTestId('notes-head').textContent).toBe(sha));
+    }
   });
 
   it('shows the error state when the files do not load', async () => {

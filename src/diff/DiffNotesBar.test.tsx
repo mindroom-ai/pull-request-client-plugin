@@ -36,7 +36,7 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, 'clipboard');
 });
 
-async function show() {
+async function show(failCleanup = false) {
   let raw = JSON.stringify([oldNote]);
   let replace: (note: DiffNote) => void;
   const read = () => parseDiffNotes(raw);
@@ -46,6 +46,7 @@ async function show() {
       {
         getItem: () => raw,
         setItem: (_, text) => {
+          if (failCleanup && text === '[]') return false;
           raw = text;
           setNotes(read());
           return true;
@@ -63,7 +64,6 @@ async function show() {
         offDiff={notes}
         store={store}
         editing={false}
-        editDisabled={false}
         onEdit={() => {}}
         onRemove={() => {}}
       />
@@ -113,6 +113,21 @@ it.each([false, true])(
     expect(view.getByRole('status').textContent).toContain(
       fails ? 'Could not copy notes to the clipboard' : 'Notes copied'
     );
+    await replace({ ...oldNote, body: 'Water only after checking the soil.' });
+    expect(view.queryByRole('status')).toBeNull();
+  }
+);
+
+it.each([false, true])(
+  'clears handoff feedback when the batch changes (cleanup error: %s)',
+  async (failCleanup) => {
+    host.append = vi.fn(() => failCleanup);
+    const { view, add, replace, read } = await show(failCleanup);
+    await act(async () => add.click());
+    expect(view.getByRole('status').textContent).toContain(
+      failCleanup ? 'could not be cleared' : 'did not accept'
+    );
+    expect(read()).toEqual([oldNote]);
     await replace({ ...oldNote, body: 'Water only after checking the soil.' });
     expect(view.queryByRole('status')).toBeNull();
   }

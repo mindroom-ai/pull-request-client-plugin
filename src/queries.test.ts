@@ -215,19 +215,19 @@ it('keeps files readable without revalidating a page that names a different head
   });
   vi.stubGlobal('fetch', request);
   function Probe() {
-    const query = usePullRequestFiles(REF, head, true);
+    const query = usePullRequestFiles(REF, true);
     const batch = query.data;
     return createElement(
       'div',
       null,
-      batch ? `${batch.files.length} files, verified: ${batch.matchesHead}` : query.status
+      batch ? `${batch.files.length} files, commit: ${batch.commitSha ?? 'unknown'}` : query.status
     );
   }
   const view = await renderPluginComponent(
     createElement(QueryClientProvider, { client }, createElement(Probe)),
     { id: 'pull-requests', plugin }
   );
-  expect(await view.findByText('101 files, verified: false')).toBeTruthy();
+  expect(await view.findByText('101 files, commit: unknown')).toBeTruthy();
   expect(
     request.mock.calls.map(([url, init]) => [new URL(url).searchParams.get('page'), init?.cache])
   ).toEqual([
@@ -258,11 +258,11 @@ it.each([false, true])(
     });
     vi.stubGlobal('fetch', request);
     function Probe() {
-      const query = usePullRequestFiles(REF, head, true);
+      const query = usePullRequestFiles(REF, true);
       return createElement(
         'div',
         null,
-        query.data?.matchesHead ? query.data.files[0]?.path : query.status
+        query.data?.commitSha === head ? query.data.files[0]?.path : query.status
       );
     }
     const view = await renderPluginComponent(
@@ -281,17 +281,16 @@ it.each([false, true])(
   }
 );
 
-it.each(['PR', 'access'] as const)('does not seed files from another %s', async (scope) => {
+it.each(['PR', 'access'] as const)('does not reuse files from another %s', async (scope) => {
   client = new QueryClient();
-  const head = 'a'.repeat(40);
   const request = vi
     .fn<() => Promise<Response>>()
     .mockResolvedValueOnce(Response.json([{ filename: 'old-garden.ts' }]))
     .mockImplementation(() => new Promise(() => {}));
   vi.stubGlobal('fetch', request);
-  const mount = (ref: typeof REF, sha: string) => {
+  const mount = (ref: typeof REF) => {
     function Probe() {
-      const { data } = usePullRequestFiles(ref, sha, true);
+      const { data } = usePullRequestFiles(ref, true);
       return createElement('p', null, data?.files[0]?.path ?? 'Loading files');
     }
     return renderPluginComponent(
@@ -299,7 +298,7 @@ it.each(['PR', 'access'] as const)('does not seed files from another %s', async 
       { id: 'pull-requests', plugin }
     );
   };
-  const previous = await mount(REF, head);
+  const previous = await mount(REF);
   await previous.findByText('old-garden.ts');
   previous.unmount();
 
@@ -308,7 +307,7 @@ it.each(['PR', 'access'] as const)('does not seed files from another %s', async 
       'mindroom.plugin:%40plugin-tester%3Aexample.org/pull-requests/githubToken',
       'test-github-token'
     );
-  const next = await mount(scope === 'PR' ? { ...REF, number: 8 } : REF, 'b'.repeat(40));
+  const next = await mount(scope === 'PR' ? { ...REF, number: 8 } : REF);
   await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
   expect(next.queryByText('old-garden.ts')).toBeNull();
   expect(next.getByText('Loading files')).toBeTruthy();

@@ -216,8 +216,10 @@ describe('fetchPullRequest', () => {
 
 describe('fetchPullRequestFiles', () => {
   it('pages until a short page', async () => {
+    const sha = 'c'.repeat(40);
     const file = (i: number) => ({
       filename: `f${i}`,
+      contents_url: `https://api.github.com/repos/a/b/contents/f${i}?ref=${sha}`,
       status: 'modified',
       additions: 1,
       deletions: 0,
@@ -233,6 +235,7 @@ describe('fetchPullRequestFiles', () => {
     const files = await fetchPullRequestFiles(ref, undefined);
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(files.files).toHaveLength(203);
+    expect(files.commitSha).toBe(sha);
     expect(String(fetchMock.mock.calls[0]![0])).toContain('/pulls/1/files?per_page=100&page=1');
   });
 
@@ -248,8 +251,8 @@ describe('fetchPullRequestFiles', () => {
       ])
     );
     vi.stubGlobal('fetch', request);
-    expect(await fetchPullRequestFiles(ref, undefined, undefined, 'b'.repeat(40))).toMatchObject({
-      matchesHead: true,
+    expect(await fetchPullRequestFiles(ref, undefined)).toMatchObject({
+      commitSha: undefined,
       files: [{ path: 'old.ts' }],
     });
     expect(request).toHaveBeenCalledOnce();

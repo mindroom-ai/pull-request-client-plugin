@@ -37,6 +37,7 @@ import {
   Columns2,
   FlaskConicalOff,
   FolderTree,
+  MessageSquarePlus,
   Pilcrow,
   Rows3,
   TextWrap,
@@ -313,13 +314,14 @@ function FileMeta({ path }: { path: string }) {
           className="mrpr-add-note"
           size="sm"
           fill="None"
-          aria-disabled={header.noteEditorOpen}
+          aria-disabled={!!header.draftId}
           aria-label={t('notes.addFor', { path })}
           onClick={(event) => {
-            if (!header.noteEditorOpen) header.addNote(path, event.currentTarget);
+            if (!header.draftId) header.addNote(path, event.currentTarget);
           }}
         >
-          {t('notes.add')}
+          <span className="mrpr-add-note-label">{t('notes.add')}</span>
+          <MessageSquarePlus aria-hidden className="mrpr-add-note-icon mrpr-button-icon" />
         </Button>
       )}
     </span>
@@ -344,7 +346,7 @@ function LineAnnotation({ metadata }: { metadata: LineGroup }) {
             key={note.id}
             note={note}
             onEdit={header.editNote}
-            editDisabled={header.noteEditorOpen}
+            draftId={header.draftId}
             onRemove={header.removeNote}
           />
         ))}
@@ -417,7 +419,7 @@ type Folds = {
 export function CodeTab({
   notesRoomId,
   pullRequest,
-  headSha,
+  filesSha,
   files,
   filesError,
   threads,
@@ -430,8 +432,8 @@ export function CodeTab({
   /** The actual room of the panel, not a room inferred for standalone GitHub access. */
   notesRoomId: string | null;
   pullRequest: PullRequestRef;
-  /** Verified head of the PR files. An unknown head allows reading, but not annotating. */
-  headSha: string;
+  /** The commit of the displayed PR files, if known. */
+  filesSha: string | undefined;
   /** The last readable files for this PR and access, if any. */
   files: PullRequestFile[] | undefined;
   filesError?: { error: unknown; retry: () => void };
@@ -539,7 +541,7 @@ export function CodeTab({
   // folds. A fold is kept against the file as it is shown, so a push that changes the file drops
   // the fold too, as T3 Code keys it by the file's diff.
   const view = shownCommit ?? '';
-  const activeSha = shownCommit ?? headSha;
+  const activeSha = shownCommit ?? filesSha ?? '';
   const viewKind = shownCommit === undefined ? 'pull-request' : 'commit';
   const startFolds = (): Folds => ({ view, override: null, choices: NO_FOLDS, anchor: null });
   const [storedFolds, setFolds] = useState(startFolds);
@@ -852,6 +854,7 @@ export function CodeTab({
     viewKind,
     diffStyle: prefs.diffStyle,
     viewerRef,
+    rootRef,
     diffsRef,
     foldButtonsRef,
   });
@@ -1401,17 +1404,17 @@ export function CodeTab({
       {store && (
         <DiffNotesBar
           notes={notes}
-          offDiff={placed.offDiffNotes}
+          offDiff={viewFiles ? placed.offDiffNotes : []}
           store={store}
           editing={!!draft && !draft.file}
-          editDisabled={noteHeader.noteEditorOpen}
+          draftId={noteHeader.draftId}
           onEdit={noteHeader.editNote}
           onRemove={noteHeader.removeNote}
         />
       )}
       {noteError && (
         <p className="mrpr-status" role="alert">
-          {t(`notes.${noteError}`)}
+          {t('notes.storageError')}
         </p>
       )}
       {store && draft && (
@@ -1423,7 +1426,7 @@ export function CodeTab({
         />
       )}
       {/* Another view starts with the bar closed. */}
-      <OffDiffThreads key={view} threads={placed.offDiff} />
+      {viewFiles && <OffDiffThreads key={view} threads={placed.offDiff} />}
       {emptyNote ? (
         <div className="mrpr-panel-note">
           <p className="mrpr-status">{emptyNote}</p>
