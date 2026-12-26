@@ -74,6 +74,7 @@ export const en = {
   noDiff: 'No diff to show',
   notes: {
     local: 'Local diff notes',
+    openInRoom: 'To use local diff notes, open this pull request in a linked session.',
     add: 'Add note',
     addFor: 'Add note for {{path}}',
     addSelection: 'Note selection',

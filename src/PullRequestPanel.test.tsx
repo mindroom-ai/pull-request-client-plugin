@@ -37,6 +37,7 @@ vi.mock('./CodeTab', async () => {
   let mounts = 0;
   return {
     CodeTab: function CodeTab(props: {
+      notesRoomId: string | null;
       files?: { path: string }[];
       filesError?: { error: unknown; retry: () => void };
       threads: List;
@@ -65,6 +66,7 @@ vi.mock('./CodeTab', async () => {
               <li key={file.path}>{file.path}</li>
             ))}
           </ul>
+          <p data-testid="notes-room">{props.notesRoomId ?? 'No room'}</p>
           <p data-testid="code-threads">{listed(props.threads, 'id')}</p>
           <p data-testid="code-commits">{listed(props.commits, 'sha')}</p>
           <p data-testid="code-commit">{props.commit ?? 'all'}</p>
@@ -881,8 +883,28 @@ describe('PullRequestPanel', () => {
       await click(view.getByRole('tab', { name: 'Code' }));
       expect(await view.findByText('abcdef1234,bcdef12345')).toBeTruthy();
       expect((await view.findByTestId('code-threads')).textContent).toBe('1,3');
+      expect(view.getByTestId('notes-room').textContent).toBe('!room:example.org');
       expect(view.getByTestId('code-commit').textContent).toBe('all');
       expect(commitsRequests()).toHaveLength(1);
+    });
+
+    it('does not use the standalone auth room as the notes room', async () => {
+      serve(withHead(), {
+        files: [{ filename: 'tea.txt', status: 'modified', additions: 1, deletions: 1 }],
+      });
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = await renderPluginComponent(
+        <QueryClientProvider client={queryClient}>
+          <PullRequestPanel
+            roomId="!garden:example.org"
+            request={REQUEST}
+            standalone={{ linkedSessions: null }}
+          />
+        </QueryClientProvider>,
+        { id: 'pull-requests', plugin, client: emptyMatrixClient }
+      );
+      await click(await view.findByRole('tab', { name: 'Code' }));
+      expect((await view.findByTestId('notes-room')).textContent).toBe('No room');
     });
 
     it('tells the Code tab when the review comments do not load', async () => {

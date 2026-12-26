@@ -19,7 +19,8 @@ export type DiffNote = {
 // A durable guard before calling the composer. If the tab stops or storage refuses cleanup,
 // the original note remains visible, but can't be appended a second time by either tab.
 export type StoredDiffNote = DiffNote & { handingOff?: true };
-export type DiffNoteView = Pick<DiffNote, 'commitSha' | 'viewKind'>;
+type DiffNoteLayout = 'split' | 'unified';
+export type DiffNoteView = Pick<DiffNote, 'commitSha' | 'viewKind'> & { diffStyle: DiffNoteLayout };
 export type DiffNoteRange = Pick<DiffNote, 'side' | 'startLine' | 'endLine'>;
 
 export const newDiffNoteId = () =>
@@ -70,8 +71,14 @@ export function parseDiffNotes(raw: string | null): StoredDiffNote[] {
   }
 }
 
-/** Read a contiguous range on one side, from the diff hunks rather than DOM or blob indexes. */
-export function diffNoteExcerpt(file: FileDiffMetadata, range: DiffNoteRange): string | undefined {
+const withoutLineEnding = (text: string) => text.replace(/\r?\n$|\r$/, '');
+
+/** Read a contiguous range on one side. For placement, reject text hidden by the chosen layout. */
+export function diffNoteExcerpt(
+  file: FileDiffMetadata,
+  range: DiffNoteRange,
+  diffStyle?: DiffNoteLayout
+): string | undefined {
   const { side, startLine, endLine } = range;
   if (!lineNumber(startLine) || !lineNumber(endLine) || endLine < startLine) return undefined;
   const left = side === 'LEFT';
@@ -83,10 +90,25 @@ export function diffNoteExcerpt(file: FileDiffMetadata, range: DiffNoteRange): s
     const end = start + (left ? hunk.deletionCount : hunk.additionCount) - 1;
     if (next < start || next > end) continue;
     const index = left ? hunk.deletionLineIndex : hunk.additionLineIndex;
+    // Pierre draws the right-hand text on unified context rows, including whitespace changes
+    // turned into context. Both sides still have their original text in the patch arrays.
+    const shared =
+      left && diffStyle === 'unified'
+        ? hunk.hunkContent.filter((block) => block.type === 'context')
+        : [];
+    let blockIndex = 0;
     for (; next <= Math.min(end, endLine); next += 1) {
-      const text = lines[index + next - start];
-      if (text === undefined) return undefined;
-      excerpt.push(text.replace(/\r?\n$|\r$/, ''));
+      const line = index + next - start;
+      const source = lines[line];
+      if (source === undefined) return undefined;
+      const text = withoutLineEnding(source);
+      let block = shared[blockIndex];
+      while (block && line >= block.deletionLineIndex + block.lines) block = shared[++blockIndex];
+      if (block && line >= block.deletionLineIndex) {
+        const right = file.additionLines[block.additionLineIndex + line - block.deletionLineIndex];
+        if (right === undefined || withoutLineEnding(right) !== text) return undefined;
+      }
+      excerpt.push(text);
     }
     if (next > endLine) return excerpt.join('\n');
   }
@@ -221,10 +243,11 @@ export function createDiffNoteStore(storage: PluginStorage, key: string) {
   };
 }
 
-export function useDiffNotes(roomId: string, ref: PullRequestRef) {
+export function useDiffNotes(roomId: string | null, ref: PullRequestRef) {
   const storage = usePluginStorage('pull-requests');
-  const key = diffNotesKey(roomId, ref);
+  const key = roomId ? diffNotesKey(roomId, ref) : undefined;
   const raw = useSyncExternalStore(subscribe, () => {
+    if (key === undefined) return null;
     try {
       return storage.getItem(key);
     } catch {
@@ -233,6 +256,9 @@ export function useDiffNotes(roomId: string, ref: PullRequestRef) {
   });
   return {
     notes: useMemo(() => parseDiffNotes(raw), [raw]),
-    store: useMemo(() => createDiffNoteStore(storage, key), [storage, key]),
+    store: useMemo(
+      () => (key === undefined ? undefined : createDiffNoteStore(storage, key)),
+      [storage, key]
+    ),
   };
 }

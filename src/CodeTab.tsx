@@ -449,7 +449,7 @@ type Folds = {
 };
 
 export function CodeTab({
-  roomId,
+  notesRoomId,
   pullRequest,
   headSha,
   files,
@@ -462,7 +462,8 @@ export function CodeTab({
   truncatedReviewComments,
   truncatedCommits,
 }: {
-  roomId: string;
+  /** The actual room of the panel, not a room inferred for standalone GitHub access. */
+  notesRoomId: string | null;
   pullRequest: PullRequestRef;
   /** This SHA keys the PR files query. A missing/invalid SHA allows reading, but not annotating. */
   headSha: string;
@@ -484,7 +485,7 @@ export function CodeTab({
   const themeKind = useThemeKind();
   const prefs = useCodePrefs();
   const viewed = useViewedFiles(pullRequest);
-  const { notes, store } = useDiffNotes(roomId, pullRequest);
+  const { notes, store } = useDiffNotes(notesRoomId, pullRequest);
   const [draft, setDraft] = useState<DiffNoteEditorState>();
   const [handoffPending, setHandoffPending] = useState(false);
   const [noteError, setNoteError] = useState<string>();
@@ -892,9 +893,10 @@ export function CodeTab({
       ? selection
       : null;
   }, [selection, shownByPath]);
+  const noteActionsEnabled = !!store && isCommitSha(activeSha);
   const canAddNote = useCallback(
-    (path: string) => isCommitSha(activeSha) && !!shownByPath.get(path)?.hunks.length,
-    [activeSha, shownByPath]
+    (path: string) => noteActionsEnabled && !!shownByPath.get(path)?.hunks.length,
+    [noteActionsEnabled, shownByPath]
   );
   const addNote = useCallback(
     (path: string, range: SelectedLineRange | null, opener?: HTMLElement) => {
@@ -902,7 +904,7 @@ export function CodeTab({
       const firstRight = file?.hunks.find((hunk) => hunk.additionCount > 0);
       const firstLeft = file?.hunks.find((hunk) => hunk.deletionCount > 0);
       const first = firstRight?.additionStart ?? firstLeft?.deletionStart;
-      if (!file || !isCommitSha(activeSha) || first === undefined) return;
+      if (!file || !noteActionsEnabled || first === undefined) return;
       const noteRange: DiffNoteRange = range
         ? noteRangeFromSelection(range)
         : { side: firstRight ? 'RIGHT' : 'LEFT', startLine: first, endLine: first };
@@ -929,7 +931,7 @@ export function CodeTab({
       );
       setNoteError(undefined);
     },
-    [shownByPath, activeSha, viewKind]
+    [shownByPath, activeSha, viewKind, noteActionsEnabled]
   );
   const editNote = useCallback(
     (note: DiffNote, opener: HTMLElement) => {
@@ -941,6 +943,7 @@ export function CodeTab({
   );
   const removeNote = useCallback(
     async (note: StoredDiffNote) => {
+      if (!store) return;
       const result = await store.remove(note);
       setNoteError(result === 'saved' ? undefined : result);
     },
@@ -961,8 +964,9 @@ export function CodeTab({
       placeAnnotations(renderedDiffs, threadList, viewKind === 'commit', notes, {
         commitSha: activeSha,
         viewKind,
+        diffStyle: prefs.diffStyle,
       }),
-    [renderedDiffs, threadList, notes, activeSha, viewKind]
+    [renderedDiffs, threadList, notes, activeSha, viewKind, prefs.diffStyle]
   );
   const items = useMemo(
     (): CodeViewDiffItem<LineGroup>[] =>
@@ -1344,10 +1348,10 @@ export function CodeTab({
       overflow: prefs.wrap ? 'wrap' : 'scroll',
       lineDiffType: 'none',
       stickyHeaders: true,
-      enableLineSelection: !draft && isCommitSha(activeSha),
-      enableGutterUtility: !draft && isCommitSha(activeSha),
+      enableLineSelection: !draft && noteActionsEnabled,
+      enableGutterUtility: !draft && noteActionsEnabled,
       onGutterUtilityClick:
-        !draft && isCommitSha(activeSha) ? (range, { item }) => addNote(item.id, range) : undefined,
+        !draft && noteActionsEnabled ? (range, { item }) => addNote(item.id, range) : undefined,
       loadDiffFiles: canLoadDiffFiles ? loadDiffFiles : undefined,
     }),
     [
@@ -1357,7 +1361,7 @@ export function CodeTab({
       canLoadDiffFiles,
       loadDiffFiles,
       draft,
-      activeSha,
+      noteActionsEnabled,
       addNote,
     ]
   );
@@ -1539,23 +1543,29 @@ export function CodeTab({
           ) : null}
         </div>
       ) : null}
-      <DiffNotesBar
-        notes={notes}
-        offDiff={placed.offDiffNotes}
-        store={store}
-        editing={!!draft?.before}
-        pending={handoffPending}
-        onPendingChange={setHandoffPending}
-        hasLinkedThreads={hasLinkedThreads}
-        onEdit={editNote}
-        onRemove={removeNote}
-      />
+      {store ? (
+        <DiffNotesBar
+          notes={notes}
+          offDiff={placed.offDiffNotes}
+          store={store}
+          editing={!!draft?.before}
+          pending={handoffPending}
+          onPendingChange={setHandoffPending}
+          hasLinkedThreads={hasLinkedThreads}
+          onEdit={editNote}
+          onRemove={removeNote}
+        />
+      ) : (
+        <p className="mrpr-code-notices mrpr-status">{t('notes.openInRoom')}</p>
+      )}
       {noteError && (
         <p className="mrpr-status" role="alert">
           {t(`notes.${noteError}`)}
         </p>
       )}
-      {draft && <DiffNoteEditor draft={draft} onSave={store.save} onClose={closeNoteEditor} />}
+      {store && draft && (
+        <DiffNoteEditor draft={draft} onSave={store.save} onClose={closeNoteEditor} />
+      )}
       {/* Another view starts with the bar closed. */}
       <OffDiffThreads key={view} threads={placed.offDiff} />
       {emptyNote ? (

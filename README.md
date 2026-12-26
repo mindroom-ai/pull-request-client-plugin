@@ -38,7 +38,8 @@ Click any pull request link or chip to open it beside the conversation (click ag
 
 ## Local diff notes
 
-In a pull request’s **Code** tab, use the gutter’s **+** or a file header’s **Add note** to quote lines on either side of a diff.
+From the standalone **Pull Requests** page, open a linked session to use local diff notes.
+In the room panel’s **Code** tab, use the gutter’s **+** or a file header’s **Add note** to quote lines on either side of a diff.
 Use the file header form to enter a start and end line with a keyboard or on a touchscreen.
 You can also tap a line number and choose **Note selection** in its file header.
 Notes can quote lines in the original diff, but not the extra unchanged lines revealed by expanding context.

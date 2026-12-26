@@ -80,7 +80,7 @@ export function placeAnnotations(
       note.commitSha !== view.commitSha ||
       note.viewKind !== view.viewKind ||
       !file ||
-      diffNoteExcerpt(file, note) !== note.codeExcerpt
+      diffNoteExcerpt(file, note, view.diffStyle) !== note.codeExcerpt
     ) {
       offDiffNotes.push(note);
       continue;

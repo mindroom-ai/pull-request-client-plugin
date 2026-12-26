@@ -161,7 +161,11 @@ it('shares a row with a review thread only on the original view and exact code, 
   };
   Object.assign(file.hunks[0]!, { additionLineIndex: 0 });
   const threads = [thread(1)];
-  const view = { commitSha: 'e'.repeat(40), viewKind: 'pull-request' } as const;
+  const view = {
+    commitSha: 'e'.repeat(40),
+    viewKind: 'pull-request',
+    diffStyle: 'unified',
+  } as const;
   const note = {
     ...view,
     id: 'note',

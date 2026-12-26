@@ -388,6 +388,7 @@ const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
 const commitRequests = () => fetchMock.mock.calls.filter(([url]) => url.includes('/commits/'));
 
 type Options = {
+  notesRoomId?: string | null;
   pullRequest?: PullRequestRef;
   headSha?: string;
   themeKind?: 'light' | 'dark';
@@ -402,6 +403,7 @@ type Options = {
 // The panel keeps the chosen commit; this stands in for it.
 function Holder({
   pullRequest = REF,
+  notesRoomId = '!workshop:example.org',
   headSha = '',
   files,
   threads,
@@ -413,7 +415,7 @@ function Holder({
   const [chosen, setChosen] = useState(initial);
   return (
     <CodeTab
-      roomId="!workshop:example.org"
+      notesRoomId={notesRoomId}
       headSha={headSha}
       pullRequest={pullRequest}
       files={files ?? FILES}
@@ -2752,7 +2754,7 @@ describe('CodeTab', () => {
         setFiles = update;
         return (
           <CodeTab
-            roomId="!workshop:example.org"
+            notesRoomId="!workshop:example.org"
             headSha=""
             pullRequest={REF}
             files={list}
@@ -3068,6 +3070,85 @@ describe('local diff notes', () => {
       );
       field.dispatchEvent(new Event('input', { bubbles: true }));
     });
+
+  it('moves a LEFT range off-diff when stacked whitespace filtering displays different text', async () => {
+    const left: DiffNote = {
+      id: 'tea-range',
+      path: 'tea.txt',
+      side: 'LEFT',
+      startLine: 4,
+      endLine: 6,
+      commitSha: NOTE_HEAD,
+      viewKind: 'pull-request',
+      codeExcerpt: 'mint\ngreen  tea\nblack tea',
+      body: 'Was the spacing intentional?',
+    };
+    const right: DiffNote = {
+      ...left,
+      id: 'green-tea',
+      side: 'RIGHT',
+      startLine: 6,
+      endLine: 6,
+      codeExcerpt: 'green tea',
+      body: 'Add details here.',
+    };
+    const changed: DiffNote = {
+      ...left,
+      id: 'black-tea',
+      startLine: 6,
+      endLine: 6,
+      codeExcerpt: 'black tea',
+      body: 'Keep this variety.',
+    };
+    localStorage.setItem(NOTES_KEY, JSON.stringify([left, right, changed]));
+    const tab = await show({
+      headSha: NOTE_HEAD,
+      files: [
+        file({
+          path: left.path,
+          patch: '@@ -4,3 +4,4 @@\n+Menu\n mint\n-green  tea\n+green tea\n-black tea\n+oolong tea',
+        }),
+      ],
+    });
+    const whitespace = tab.getByRole('button', { name: 'Hide whitespace changes' });
+    expect(tab.getByText(left.body).closest('.mrpr-annotation')).toBeTruthy();
+    await click(whitespace);
+    const offDiff = tab.getByText(left.body).closest('.mrpr-notes-bar');
+    expect(offDiff?.querySelector('pre')?.textContent).toBe(left.codeExcerpt);
+    expect(tab.getByText(right.body).closest('.mrpr-annotation')).toBeTruthy();
+    expect(tab.getByText(changed.body).closest('.mrpr-annotation')).toBeTruthy();
+    await click(tab.getByRole('button', { name: 'Split diff view' }));
+    expect(tab.getByText(left.body).closest('.mrpr-annotation')).toBeTruthy();
+    await click(tab.getByRole('button', { name: 'Stacked diff view' }));
+    expect(tab.getByText(left.body).closest('.mrpr-notes-bar')).toBeTruthy();
+    await click(whitespace);
+    expect(tab.getByText(left.body).closest('.mrpr-annotation')).toBeTruthy();
+  });
+
+  it('does not read room notes or offer note actions on the standalone page', async () => {
+    const note: DiffNote = {
+      id: 'seedling-room-note',
+      path,
+      side: 'RIGHT',
+      startLine: 4,
+      endLine: 4,
+      commitSha: NOTE_HEAD,
+      viewKind: 'pull-request',
+      codeExcerpt: 'fresh',
+      body: 'Room-specific review notes.',
+    };
+    localStorage.setItem(NOTES_KEY, JSON.stringify([note]));
+    const tab = await show({ notesRoomId: null, headSha: NOTE_HEAD, files: [source] });
+    expect(tab.getByTestId(`header:${path}`)).toBeTruthy();
+    expect(
+      tab.getByText('To use local diff notes, open this pull request in a linked session.')
+    ).toBeTruthy();
+    expect(tab.queryByText(note.body)).toBeNull();
+    expect(tab.queryByRole('button', { name: `Add note for ${path}` })).toBeNull();
+    expect(options()).toMatchObject({ enableLineSelection: false, enableGutterUtility: false });
+    expect(options().onGutterUtilityClick).toBeUndefined();
+    expect(parseDiffNotes(localStorage.getItem(NOTES_KEY))).toEqual([note]);
+  });
 
   it('opens from the header, retains draft text when its diff goes away, and keeps the original quote after a push and reload', async () => {
     const client = new QueryClient();

@@ -452,7 +452,7 @@ function listState<T>(
 
 /** The Code tab with what it shows: the files, the review threads and the commits. */
 function Files({
-  roomId,
+  notesRoomId,
   pullRequest,
   headSha,
   hasLinkedThreads,
@@ -460,7 +460,7 @@ function Files({
   commit,
   onCommitChange,
 }: {
-  roomId: string;
+  notesRoomId: string | null;
   pullRequest: PullRequestRef;
   headSha: string;
   hasLinkedThreads: boolean;
@@ -479,8 +479,8 @@ function Files({
   return (
     <CodeTab
       // The tab's own state, such as its open bar, folds and selector, is one pull request's.
-      key={JSON.stringify([roomId, pullRequestUrl(pullRequest)])}
-      roomId={roomId}
+      key={JSON.stringify([notesRoomId, pullRequestUrl(pullRequest)])}
+      notesRoomId={notesRoomId}
       headSha={headSha}
       hasLinkedThreads={hasLinkedThreads}
       pullRequest={pullRequest}
@@ -838,7 +838,7 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
                   />
                 ) : (
                   <Files
-                    roomId={roomId}
+                    notesRoomId={inPage ? null : roomId}
                     pullRequest={ref}
                     headSha={pr.headSha}
                     hasLinkedThreads={linkedThreads.length > 0}
