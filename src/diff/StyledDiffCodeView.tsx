@@ -124,6 +124,11 @@ svg:is([data-change-icon], [data-rename-icon], [data-icon]) {
   box-shadow: inset 3px 0 color-mix(in srgb, var(--code-foreground) 24%, transparent);
 }
 
+/* Pierre's pointer-only plus sits in the shadow gutter; the accessible action is in the header. */
+[data-utility-button] {
+  border-radius: 0.375rem;
+}
+
 /* Hunk separators are the way to the unchanged lines between hunks. They keep the library's
    layout, with the expand button in its own cell, but sit one step off the code surface so they
    read as quiet controls; hover brings them forward. */

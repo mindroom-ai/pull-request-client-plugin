@@ -11,6 +11,8 @@ GitHub mark
 Parts of it are ported from T3 Code (https://github.com/pingdotgg/t3code),
 most at commit 8ab427c6077f1e8b75ea608a363006ccb697f5f6. Each ported file
 names the T3 Code files it comes from and their commit in its first line.
+The local diff excerpt and fence formatting in src/diff/diffNotes.ts are
+adapted from T3 Code at 294ea17e52.
 T3 Code's notice:
 
 MIT License

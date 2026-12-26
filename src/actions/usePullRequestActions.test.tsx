@@ -601,7 +601,7 @@ describe('usePullRequestActions', () => {
 
   it('unlocks once the pull request itself is read again, without waiting for its files', async () => {
     function Files() {
-      usePullRequestFiles(refA, true);
+      usePullRequestFiles(refA, '', true);
       return null;
     }
     await renderPluginComponent(

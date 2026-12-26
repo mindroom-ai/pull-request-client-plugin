@@ -404,6 +404,7 @@ function Header({
             </span>
             <ChangeBreakdownStat
               pullRequestRef={ref}
+              headSha={pr.headSha}
               additions={pr.additions}
               deletions={pr.deletions}
             />
@@ -451,55 +452,55 @@ function listState<T>(
 
 /** The Code tab with what it shows: the files, the review threads and the commits. */
 function Files({
+  roomId,
   pullRequest,
+  headSha,
+  hasLinkedThreads,
   commitCount,
   commit,
   onCommitChange,
 }: {
+  roomId: string;
   pullRequest: PullRequestRef;
+  headSha: string;
+  hasLinkedThreads: boolean;
   /** How many commits the pull request has, which the list of them may fall short of. */
   commitCount: number;
   commit: string | undefined;
   onCommitChange: (sha: string | undefined) => void;
 }) {
-  const t = usePluginTranslation('pull-requests');
-  const query = usePullRequestFiles(pullRequest, true);
+  const query = usePullRequestFiles(pullRequest, headSha, true);
   const reviewComments = useReviewComments(pullRequest, true);
   const commits = useCommits(pullRequest, true);
   const threads = useMemo(
     () => reviewComments.data && buildReviewThreads(reviewComments.data.items),
     [reviewComments.data]
   );
-  if (query.data) {
-    return (
-      <CodeTab
-        // The tab's own state, such as its open bar, folds and selector, is one pull request's.
-        key={pullRequestUrl(pullRequest)}
-        pullRequest={pullRequest}
-        files={query.data}
-        threads={listState(threads, reviewComments)}
-        commits={listState(commits.data?.items, commits)}
-        commit={commit}
-        onCommitChange={onCommitChange}
-        truncatedReviewComments={
-          reviewComments.data?.truncated ? reviewComments.data.items.length : undefined
-        }
-        truncatedCommits={
-          commits.data && commitsCut(commits.data, commitCount)
-            ? commits.data.items.length
-            : undefined
-        }
-      />
-    );
-  }
   return (
-    <div className="mrpr-panel-note">
-      {query.isError ? (
-        <GitHubErrorState compact error={query.error} onRetry={() => void query.refetch()} />
-      ) : (
-        <p className="mrpr-status">{t('loadingFiles')}</p>
-      )}
-    </div>
+    <CodeTab
+      // The tab's own state, such as its open bar, folds and selector, is one pull request's.
+      key={JSON.stringify([roomId, pullRequestUrl(pullRequest)])}
+      roomId={roomId}
+      headSha={headSha}
+      hasLinkedThreads={hasLinkedThreads}
+      pullRequest={pullRequest}
+      files={query.isPlaceholderData ? undefined : query.data}
+      filesError={
+        query.isError ? { error: query.error, retry: () => void query.refetch() } : undefined
+      }
+      threads={listState(threads, reviewComments)}
+      commits={listState(commits.data?.items, commits)}
+      commit={commit}
+      onCommitChange={onCommitChange}
+      truncatedReviewComments={
+        reviewComments.data?.truncated ? reviewComments.data.items.length : undefined
+      }
+      truncatedCommits={
+        commits.data && commitsCut(commits.data, commitCount)
+          ? commits.data.items.length
+          : undefined
+      }
+    />
   );
 }
 
@@ -837,7 +838,10 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
                   />
                 ) : (
                   <Files
+                    roomId={roomId}
                     pullRequest={ref}
+                    headSha={pr.headSha}
+                    hasLinkedThreads={linkedThreads.length > 0}
                     commitCount={pr.commitCount}
                     commit={selectedCommit}
                     onCommitChange={selectCommit}

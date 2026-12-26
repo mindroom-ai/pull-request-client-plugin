@@ -2,7 +2,7 @@
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/mindroom-ai/pull-request-client-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/mindroom-ai/pull-request-client-plugin/actions/workflows/ci.yml)
-[![Client SDK](https://img.shields.io/badge/MindRoom%20Chat%20SDK-85-blue)](https://github.com/mindroom-ai/mindroom-chat/blob/main/docs/client-plugins.md)
+[![Client SDK](https://img.shields.io/badge/MindRoom%20Chat%20SDK-92-blue)](https://github.com/mindroom-ai/mindroom-chat/blob/main/docs/client-plugins.md)
 
 <picture>
   <source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/mindroom-ai/mindroom/main/assets/logo/logo-mark-animated.svg" />
@@ -36,6 +36,19 @@ Click any pull request link or chip to open it beside the conversation (click ag
 - **Merge, update, and manage PRs in place:** Maintainers with write access can merge (merge, squash, or rebase), toggle auto-merge, update branches behind base, mark drafts ready, close or reopen PRs, and safely delete merged branches right from the panel.
 - **Flexible GitHub authentication:** Public repos work read-only out of the box; private repos and write actions work seamlessly through MindRoom's GitHub connection or a personal access token stored in the browser.
 
+## Local diff notes
+
+In a pull request’s **Code** tab, use the gutter’s **+** or a file header’s **Add note** to quote lines on either side of a diff.
+Use the file header form to enter a start and end line with a keyboard or on a touchscreen.
+You can also tap a line number and choose **Note selection** in its file header.
+Notes stay in this browser for the signed-in account, room, and pull request until you remove them or the composer accepts them.
+If you switch commits, hide a file, or a new push changes the diff, the notes that no longer apply appear above the diff with their original commit and code.
+
+Use **Add notes to composer** to append one formatted batch to the open thread’s draft, then review and send it yourself.
+If you cannot add to the composer (for example, when the panel covers it on a phone), use **Copy notes** and paste them into the thread.
+Copying does not remove local notes.
+This feature never posts GitHub review comments.
+
 ## Quick start
 
 ### Bundled by default
@@ -64,7 +77,8 @@ Pair this client plugin with MindRoom's backend plugins to populate thread cards
 
 ### Custom builds & Docker
 
-To build MindRoom Chat with a local checkout of this plugin, install dependencies here once (`.npmrc` sets `legacy-peer-deps` so `@pierre/*` shares the client's React) and pass its absolute path via `MINDROOM_CLIENT_PLUGINS` (see [`docs/client-plugins.md`](https://github.com/mindroom-ai/mindroom-chat/blob/main/docs/client-plugins.md)). Requires MindRoom Chat client SDK `85` or later:
+To build MindRoom Chat with a local checkout of this plugin, install dependencies here once (`.npmrc` sets `legacy-peer-deps` so `@pierre/*` shares the client's React) and pass its absolute path via `MINDROOM_CLIENT_PLUGINS` (see [`docs/client-plugins.md`](https://github.com/mindroom-ai/mindroom-chat/blob/main/docs/client-plugins.md)).
+Requires MindRoom Chat client SDK `92` or later:
 
 ```bash
 git clone https://github.com/mindroom-ai/pull-request-client-plugin.git

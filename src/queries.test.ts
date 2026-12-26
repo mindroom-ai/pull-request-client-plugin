@@ -13,6 +13,7 @@ import {
   refreshPullRequestIfStale,
   reloadPullRequest,
   usePullRequest,
+  usePullRequestFiles,
 } from './queries';
 
 const REF = { owner: 'o', repo: 'r', number: 7 };
@@ -197,4 +198,50 @@ describe('pullRequestQuery reload and merged monotonicity', () => {
     expect(state.data).toMatchObject({ state: 'merged', mergedAt: '2026-11-16T00:00:00Z' });
     view.unmount();
   });
+});
+
+it('keys every PR file response by its verified head and never publishes previous or raced hunks', async () => {
+  client = new QueryClient();
+  const heads = ['a', 'b', 'c'].map((char) => char.repeat(40));
+  let upstreamHead = heads[0];
+  let release: (() => void) | undefined;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      expect(init?.cache).toBe('reload');
+      if (!url.includes('/files?')) return Response.json({ head: { sha: upstreamHead } });
+      const got = upstreamHead;
+      if (got === heads[1])
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      return Response.json([{ filename: 'plant.ts', patch: `@@ -1 +1 @@\n-old\n+${got}` }]);
+    })
+  );
+  function Probe({ head }: { head: string }) {
+    const query = usePullRequestFiles(REF, head, true);
+    return createElement('div', null, query.data?.[0]?.patch ?? query.status);
+  }
+  const jsx = (head: string) =>
+    createElement(QueryClientProvider, { client }, createElement(Probe, { head }));
+  const view = await renderPluginComponent(jsx(heads[0]), { id: 'pull-requests', plugin });
+  await vi.waitFor(() => expect(view.container.textContent).toContain(heads[0]));
+  upstreamHead = heads[1];
+  view.rerender(jsx(heads[1]));
+  expect(view.container.textContent).toBe('pending');
+  await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+  upstreamHead = heads[2];
+  release?.();
+  await vi.waitFor(() => expect(view.container.textContent).toBe('error'));
+  view.rerender(jsx(heads[2]));
+  expect(view.container.textContent).toBe('pending');
+  await vi.waitFor(() => expect(view.container.textContent).toContain(heads[2]));
+  view.rerender(jsx(heads[0]));
+  expect(view.container.textContent).toContain(heads[0]);
+  expect(
+    client
+      .getQueriesData({ queryKey: PULL })
+      .filter(([key, result]) => key.includes('files') && result)
+  ).toHaveLength(2);
+  view.unmount();
 });

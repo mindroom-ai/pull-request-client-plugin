@@ -3,12 +3,13 @@
 // Pierre's diff view, else in the list of conversations not on the current diff.
 import type { DiffLineAnnotation, FileDiffMetadata } from '@pierre/diffs';
 import type { ReviewThread } from '../reviewThreads';
+import { diffNoteExcerpt, type DiffNoteView, type StoredDiffNote } from './diffNotes';
 import { resolveFileDiffPath } from './diffRendering';
 
 /** What one annotation carries: the threads on its side and line, in the order they came. */
-export type ThreadGroup = { threads: ReviewThread[] };
+export type LineGroup = { threads: ReviewThread[]; notes: StoredDiffNote[] };
 
-export type ThreadAnnotation = DiffLineAnnotation<ThreadGroup>;
+export type LineAnnotation = DiffLineAnnotation<LineGroup>;
 
 /** Only rendered hunks can anchor comments; list others off-diff. */
 export function isLineInFileDiff(
@@ -27,11 +28,12 @@ export function toViewerSide(side: ReviewThread['side']) {
   return side === 'LEFT' ? ('deletions' as const) : ('additions' as const);
 }
 
-export type PlacedThreads = {
+export type PlacedAnnotations = {
   /** The annotations of each file that has any, by its path. */
-  annotations: ReadonlyMap<string, ThreadAnnotation[]>;
+  annotations: ReadonlyMap<string, LineAnnotation[]>;
   /** The threads no rendered line holds, in the order they came. */
   offDiff: ReviewThread[];
+  offDiffNotes: StoredDiffNote[];
 };
 
 /**
@@ -40,14 +42,26 @@ export type PlacedThreads = {
  * hunk, one on a file the view does not show, and on a single commit's view, whose lines are that
  * commit's rather than the pull request's, every thread.
  */
-export function placeThreads(
+export function placeAnnotations(
   files: readonly FileDiffMetadata[],
   threads: readonly ReviewThread[],
-  commitView: boolean
-): PlacedThreads {
+  commitView: boolean,
+  notes: readonly StoredDiffNote[] = [],
+  view?: DiffNoteView
+): PlacedAnnotations {
   const filesByPath = new Map(files.map((file) => [resolveFileDiffPath(file), file]));
-  const groups = new Map<string, Map<string, ThreadAnnotation>>();
+  const groups = new Map<string, Map<string, LineAnnotation>>();
   const offDiff: ReviewThread[] = [];
+  const groupAt = (path: string, side: ReviewThread['side'], line: number) => {
+    let fileGroups = groups.get(path);
+    if (!fileGroups) groups.set(path, (fileGroups = new Map()));
+    const key = `${side}:${line}`;
+    const existing = fileGroups.get(key);
+    if (existing) return existing.metadata;
+    const metadata: LineGroup = { threads: [], notes: [] };
+    fileGroups.set(key, { side: toViewerSide(side), lineNumber: line, metadata });
+    return metadata;
+  };
   for (const thread of threads) {
     const file = commitView ? undefined : filesByPath.get(thread.path);
     const line = thread.outdated ? null : thread.line;
@@ -55,22 +69,28 @@ export function placeThreads(
       offDiff.push(thread);
       continue;
     }
-    let fileGroups = groups.get(thread.path);
-    if (!fileGroups) groups.set(thread.path, (fileGroups = new Map()));
-    const key = `${thread.side}:${line}`;
-    const group = fileGroups.get(key);
-    if (group) group.metadata.threads.push(thread);
-    else {
-      fileGroups.set(key, {
-        side: toViewerSide(thread.side),
-        lineNumber: line,
-        metadata: { threads: [thread] },
-      });
+    groupAt(thread.path, thread.side, line).threads.push(thread);
+  }
+  const offDiffNotes: StoredDiffNote[] = [];
+  for (const note of notes) {
+    const file = filesByPath.get(note.path);
+    if (
+      note.handingOff ||
+      !view ||
+      note.commitSha !== view.commitSha ||
+      note.viewKind !== view.viewKind ||
+      !file ||
+      diffNoteExcerpt(file, note) !== note.codeExcerpt
+    ) {
+      offDiffNotes.push(note);
+      continue;
     }
+    groupAt(note.path, note.side, note.endLine).notes.push(note);
   }
   return {
     annotations: new Map([...groups].map(([path, fileGroups]) => [path, [...fileGroups.values()]])),
     offDiff,
+    offDiffNotes,
   };
 }
 
@@ -78,7 +98,7 @@ export function placeThreads(
  * Everything a file's annotations show, as one string. Pierre's view draws an item again only
  * when its version changes, so the version is made from this.
  */
-export function annotationsKey(annotations: readonly ThreadAnnotation[]): string {
+export function annotationsKey(annotations: readonly LineAnnotation[]): string {
   return annotations
     .map(
       ({ side, lineNumber, metadata }) =>
@@ -96,7 +116,7 @@ export function annotationsKey(annotations: readonly ThreadAnnotation[]): string
                 )
                 .join(';')}`
           )
-          .join(',')}`
+          .join(',')}:${JSON.stringify(metadata.notes)}`
     )
     .join('|');
 }

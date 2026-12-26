@@ -21,6 +21,7 @@ import {
   hydratePartialDiff,
   type FileDiffContentsLoader,
   type FileDiffMetadata,
+  type CodeViewLineSelection,
 } from '@pierre/diffs';
 import { fnv1a32, getDiffLineStat } from './diff/diffRendering';
 import {
@@ -37,6 +38,7 @@ import {
 } from './testing/greenhouseDiff';
 import { githubServer } from './testing/mindroomServer';
 import { usePullRequestFiles } from './queries';
+import { diffNotesKey, parseDiffNotes } from './diff/diffNotes';
 import { GitHubServerContext } from './token';
 
 vi.mock('focus-trap-react', async () => ({
@@ -278,6 +280,7 @@ vi.mock('@pierre/trees/react', async () => {
 });
 
 const FILES_URL = 'https://github.com/mindroom-ai/mindroom-chat/pull/200/files';
+const NOTE_HEAD = 'a'.repeat(40);
 const REF = { owner: 'mindroom-ai', repo: 'mindroom-chat', number: 200 };
 
 const file = (over: Partial<PullRequestFile> & Pick<PullRequestFile, 'path'>): PullRequestFile => ({
@@ -379,6 +382,7 @@ const commitRequests = () => fetchMock.mock.calls.filter(([url]) => url.includes
 
 type Options = {
   pullRequest?: PullRequestRef;
+  headSha?: string;
   themeKind?: 'light' | 'dark';
   files?: PullRequestFile[];
   threads?: ListState<ReviewThread>;
@@ -391,6 +395,7 @@ type Options = {
 // The panel keeps the chosen commit; this stands in for it.
 function Holder({
   pullRequest = REF,
+  headSha = '',
   files,
   threads,
   commits,
@@ -401,6 +406,8 @@ function Holder({
   const [chosen, setChosen] = useState(initial);
   return (
     <CodeTab
+      roomId="!workshop:example.org"
+      headSha={headSha}
       pullRequest={pullRequest}
       files={files ?? FILES}
       threads={threads ?? loaded<ReviewThread>([])}
@@ -1006,7 +1013,7 @@ describe('CodeTab', () => {
       const client = new QueryClient();
       const shaOfCommit = commit(2).sha;
       const Probe = () => {
-        usePullRequestFiles(REF, true);
+        usePullRequestFiles(REF, '', true);
         return null;
       };
       fetchMock.mockImplementation(async (url) => {
@@ -1024,7 +1031,7 @@ describe('CodeTab', () => {
       const tab = await show({ commit: shaOfCommit }, client);
       await tab.findByText('2 files');
       const queries = client.getQueryCache().findAll({ queryKey: ['pull-requests', 'pr'] });
-      const prFiles = queries.find((query) => query.queryKey.at(-1) === 'files');
+      const prFiles = queries.find((query) => query.queryKey.at(-2) === 'files');
       const commitFiles = queries.find((query) => query.queryKey.at(-2) === 'commit-files');
       expect(prFiles?.gcTime).toBe(60_000);
       expect(commitFiles?.gcTime).toBe(60_000);
@@ -1594,10 +1601,10 @@ describe('CodeTab', () => {
       const left = thread(2, { path: 'old.ts', side: 'LEFT' });
       const tab = await show({ threads: loaded([right, left]) });
       expect(annotationsOf('src/app.ts')).toEqual([
-        { side: 'additions', lineNumber: 1, metadata: { threads: [right] } },
+        { side: 'additions', lineNumber: 1, metadata: { notes: [], threads: [right] } },
       ]);
       expect(annotationsOf('old.ts')).toEqual([
-        { side: 'deletions', lineNumber: 1, metadata: { threads: [left] } },
+        { side: 'deletions', lineNumber: 1, metadata: { notes: [], threads: [left] } },
       ]);
       expect(annotationsOf('README.md')).toEqual([]);
       const row = tab.getByText('Comment 1').closest('li');
@@ -1637,7 +1644,7 @@ describe('CodeTab', () => {
         ]),
       });
       expect(annotationsOf('src/app.ts')).toEqual([
-        { side: 'additions', lineNumber: 1, metadata: { threads: [placed] } },
+        { side: 'additions', lineNumber: 1, metadata: { notes: [], threads: [placed] } },
       ]);
       const bar = tab.getByRole('button', { name: 'Conversations not on the current diff (4)' });
       await click(bar);
@@ -2709,6 +2716,8 @@ describe('CodeTab', () => {
         setFiles = update;
         return (
           <CodeTab
+            roomId="!workshop:example.org"
+            headSha=""
             pullRequest={REF}
             files={list}
             threads={loaded<ReviewThread>([])}
@@ -3005,5 +3014,103 @@ describe('CodeTab', () => {
       expect(document.activeElement).toBe(diffs);
       appHeader.prepend(appToggle);
     });
+  });
+});
+
+describe('local diff notes', () => {
+  const path = 'seedling.ts';
+  const source = file({
+    path,
+    patch: '@@ -4,2 +4,2 @@\n-old\n+fresh\n  green',
+    sha: 'f'.repeat(40),
+  });
+  const storage = `mindroom.plugin:%40plugin-tester%3Aexample.org/pull-requests/${diffNotesKey('!workshop:example.org', REF)}`;
+  const fill = (field: HTMLElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(
+        field,
+        value
+      );
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+  it('opens from the header, retains draft text when its diff goes away, and keeps the original quote after a push and reload', async () => {
+    const client = new QueryClient();
+    const after = 'b'.repeat(40);
+    const render = (headSha: string, files: PullRequestFile[]) => (
+      <QueryClientProvider client={client}>
+        <Holder headSha={headSha} files={files} />
+      </QueryClientProvider>
+    );
+    const tab = await renderPluginComponent(render(NOTE_HEAD, [source]), {
+      id: 'pull-requests',
+      plugin,
+    });
+    await click(tab.getByRole('button', { name: `Add note for ${path}` }));
+    const start = tab.getByRole('textbox', { name: 'Start line' });
+    expect(document.activeElement).toBe(start);
+    await fill(tab.getByRole('textbox', { name: 'End line' }), '5');
+    const body = tab.getByRole('textbox', { name: /^Note$/ }) as HTMLTextAreaElement;
+    await fill(body, 'Is this perennial?');
+    tab.rerender(render(after, []));
+    expect(tab.queryByTestId(`header:${path}`)).toBeNull();
+    expect(body.value).toBe('Is this perennial?');
+    await click(tab.getByRole('button', { name: 'Save local note' }));
+    const notes = parseDiffNotes(localStorage.getItem(storage));
+    expect(notes).toMatchObject([
+      {
+        path,
+        side: 'RIGHT',
+        startLine: 4,
+        endLine: 5,
+        commitSha: NOTE_HEAD,
+        viewKind: 'pull-request',
+        codeExcerpt: 'fresh\n green',
+        body: 'Is this perennial?',
+      },
+    ]);
+    expect(tab.getByText(NOTE_HEAD)).toBeTruthy();
+    tab.unmount();
+    const reloaded = await show({
+      headSha: after,
+      files: [{ ...source, patch: source.patch!.replace('fresh', 'different') }],
+    });
+    const card = reloaded.getByRole('article', { name: 'Local diff notes' });
+    expect(card.closest('.mrpr-notes-bar')).toBeTruthy();
+    expect(card.querySelector('pre')?.textContent).toBe('fresh\n green');
+    expect(card.textContent).toContain(NOTE_HEAD);
+    expect(annotationsOf(path)).toEqual([]);
+  });
+
+  it('opens the same form from a selection chip or gutter, updates row versions on storage events, and restores header focus', async () => {
+    const tab = await show({ headSha: NOTE_HEAD, files: [source] });
+    const choose = view.props?.onSelectedLinesChange as (selection: CodeViewLineSelection) => void;
+    const selection = { id: path, range: { start: 5, end: 4, side: 'additions' as const } };
+    await act(async () => choose(selection));
+    const chip = tab.getByRole('button', { name: `Note selection in ${path}` });
+    await click(chip);
+    expect((tab.getByRole('textbox', { name: 'Start line' }) as HTMLInputElement).value).toBe('4');
+    await click(tab.getByRole('button', { name: 'Cancel' }));
+    expect(document.activeElement).toBe(tab.getByRole('button', { name: `Add note for ${path}` }));
+    expect(options()).toMatchObject({ enableLineSelection: true, enableGutterUtility: true });
+    const gutter = options().onGutterUtilityClick as (
+      range: CodeViewLineSelection['range'],
+      context: { item: { id: string } }
+    ) => void;
+    await act(async () => gutter(selection.range, { item: { id: path } }));
+    const body = tab.getByRole('textbox', { name: /^Note$/ });
+    expect(document.activeElement).toBe(body);
+    await fill(body, 'Use compost here.');
+    const version = versionOf(path);
+    await click(tab.getByRole('button', { name: 'Save local note' }));
+    expect(versionOf(path)).not.toBe(version);
+    const [saved] = parseDiffNotes(localStorage.getItem(storage));
+    expect(tab.getByText(saved!.body).closest('.mrpr-annotation')).toBeTruthy();
+    await act(async () => {
+      localStorage.setItem(storage, JSON.stringify([{ ...saved, body: 'Compost is optional.' }]));
+      window.dispatchEvent(new StorageEvent('storage', { key: storage }));
+    });
+    expect(tab.queryByText(saved!.body)).toBeNull();
+    expect(tab.getByText('Compost is optional.').closest('.mrpr-annotation')).toBeTruthy();
   });
 });

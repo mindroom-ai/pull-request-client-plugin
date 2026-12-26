@@ -2,7 +2,7 @@ import type { FileDiffMetadata } from '@pierre/diffs';
 import { describe, expect, it } from 'vitest';
 import type { ReviewComment } from '../github';
 import type { ReviewThread } from '../reviewThreads';
-import { annotationsKey, isLineInFileDiff, placeThreads } from './threadAnnotations';
+import { annotationsKey, isLineInFileDiff, placeAnnotations } from './threadAnnotations';
 
 function fileWithHunks(
   hunks: ReadonlyArray<{
@@ -66,7 +66,7 @@ const thread = (id: number, over: Partial<ReviewThread> = {}): ReviewThread => (
   ...over,
 });
 
-describe('placeThreads', () => {
+describe('placeAnnotations', () => {
   const app = fileWithHunks([
     { deletionStart: 10, deletionCount: 3, additionStart: 10, additionCount: 5 },
   ]);
@@ -78,10 +78,10 @@ describe('placeThreads', () => {
   it('puts a thread on a rendered line of its file, on its side', () => {
     const right = thread(1, { line: 11, side: 'RIGHT' });
     const left = thread(2, { line: 12, side: 'LEFT' });
-    const placed = placeThreads([app, readme], [right, left], false);
+    const placed = placeAnnotations([app, readme], [right, left], false);
     expect(placed.annotations.get('src/app.ts')).toEqual([
-      { side: 'additions', lineNumber: 11, metadata: { threads: [right] } },
-      { side: 'deletions', lineNumber: 12, metadata: { threads: [left] } },
+      { side: 'additions', lineNumber: 11, metadata: { notes: [], threads: [right] } },
+      { side: 'deletions', lineNumber: 12, metadata: { notes: [], threads: [left] } },
     ]);
     expect(placed.annotations.has('README.md')).toBe(false);
     expect(placed.offDiff).toEqual([]);
@@ -91,17 +91,18 @@ describe('placeThreads', () => {
     const first = thread(1);
     const second = thread(2);
     const otherSide = thread(3, { side: 'LEFT' });
-    const placed = placeThreads([app], [first, second, otherSide], false);
+    const placed = placeAnnotations([app], [first, second, otherSide], false);
     expect(placed.annotations.get('src/app.ts')).toEqual([
-      { side: 'additions', lineNumber: 11, metadata: { threads: [first, second] } },
-      { side: 'deletions', lineNumber: 11, metadata: { threads: [otherSide] } },
+      { side: 'additions', lineNumber: 11, metadata: { notes: [], threads: [first, second] } },
+      { side: 'deletions', lineNumber: 11, metadata: { notes: [], threads: [otherSide] } },
     ]);
   });
 
   it('lists a thread whose line is in no hunk off the diff', () => {
     const outside = thread(1, { line: 30 });
-    expect(placeThreads([app], [outside], false)).toEqual({
+    expect(placeAnnotations([app], [outside], false)).toEqual({
       annotations: new Map(),
+      offDiffNotes: [],
       offDiff: [outside],
     });
   });
@@ -110,18 +111,22 @@ describe('placeThreads', () => {
     // An outdated thread's line is the one it had on its own commit, not a line of this diff.
     const outdated = thread(1, { outdated: true, line: 11 });
     const lineless = thread(2, { line: null });
-    expect(placeThreads([app], [outdated, lineless], false).offDiff).toEqual([outdated, lineless]);
+    expect(placeAnnotations([app], [outdated, lineless], false).offDiff).toEqual([
+      outdated,
+      lineless,
+    ]);
   });
 
   it('lists a thread on a file the view does not show off the diff', () => {
     const elsewhere = thread(1, { path: 'logo.png', line: 1 });
-    expect(placeThreads([app, readme], [elsewhere], false).offDiff).toEqual([elsewhere]);
+    expect(placeAnnotations([app, readme], [elsewhere], false).offDiff).toEqual([elsewhere]);
   });
 
   it("lists every thread off the diff on a commit's view", () => {
     const threads = [thread(1), thread(2, { path: 'README.md', line: 1 })];
-    expect(placeThreads([app, readme], threads, true)).toEqual({
+    expect(placeAnnotations([app, readme], threads, true)).toEqual({
       annotations: new Map(),
+      offDiffNotes: [],
       offDiff: threads,
     });
   });
@@ -132,7 +137,7 @@ describe('annotationsKey', () => {
     { deletionStart: 10, deletionCount: 3, additionStart: 10, additionCount: 5 },
   ]);
   const keyOf = (threads: ReviewThread[]) =>
-    annotationsKey(placeThreads([app], threads, false).annotations.get('src/app.ts') ?? []);
+    annotationsKey(placeAnnotations([app], threads, false).annotations.get('src/app.ts') ?? []);
 
   it('changes with what the annotations show', () => {
     const base = keyOf([thread(1)]);
@@ -147,4 +152,41 @@ describe('annotationsKey', () => {
       ])
     ).not.toBe(base);
   });
+});
+
+it('shares a row with a review thread only on the original view and exact code, and changes the row version on edit', () => {
+  const file = {
+    ...fileWithHunks([{ deletionStart: 8, deletionCount: 0, additionStart: 10, additionCount: 2 }]),
+    additionLines: ['plant();\n', 'water();\n'],
+  };
+  Object.assign(file.hunks[0]!, { additionLineIndex: 0 });
+  const threads = [thread(1)];
+  const view = { commitSha: 'e'.repeat(40), viewKind: 'pull-request' } as const;
+  const note = {
+    ...view,
+    id: 'note',
+    path: 'src/app.ts',
+    side: 'RIGHT',
+    startLine: 10,
+    endLine: 11,
+    codeExcerpt: 'plant();\nwater();',
+    body: 'Document frequency.',
+  } as const;
+  const place = (files = [file], current = view, body = note.body as string) =>
+    placeAnnotations(files, threads, false, [{ ...note, body }], current);
+  const original = place();
+  expect(original.annotations.get(note.path)).toEqual([
+    { side: 'additions', lineNumber: 11, metadata: { threads, notes: [note] } },
+  ]);
+  expect(original.offDiffNotes).toEqual([]);
+  const key = (placed: typeof original) => annotationsKey(placed.annotations.get(note.path)!);
+  expect(key(place([file], view, 'Edited.'))).not.toBe(key(original));
+  expect(place([], view).offDiffNotes).toEqual([note]);
+  expect(place([file], { ...view, commitSha: 'f'.repeat(40) }).offDiffNotes).toEqual([note]);
+  expect(place([{ ...file, additionLines: ['plant();\n', 'prune();\n'] }]).offDiffNotes).toEqual([
+    note,
+  ]);
+  expect(
+    placeAnnotations([file], threads, true, [note], { ...view, viewKind: 'commit' }).offDiffNotes
+  ).toEqual([note]);
 });

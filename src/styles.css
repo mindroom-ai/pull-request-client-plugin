@@ -3555,3 +3555,78 @@ button.mrpr-thread-menu-item[aria-current='true'] .mrpr-details-title {
 .mrpr-session-form .mrpr-status {
   margin-block: 0;
 }
+
+/* Diff note controls stay in the light DOM even when the selected diff row scrolls away. */
+.mrpr-notes-bar,
+.mrpr-note-editor {
+  flex: none;
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.5rem 0.75rem;
+  border-block-end: 1px solid var(--pr-border);
+  background: var(--pr-surface);
+  font-size: 0.8125rem;
+  overflow: auto;
+}
+.mrpr-notes-bar {
+  max-block-size: min(30%, 14rem);
+}
+.mrpr-note-editor {
+  max-block-size: 48%;
+}
+.mrpr-note-actions,
+.mrpr-note-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+.mrpr-note-range > * {
+  min-inline-size: 5rem;
+  flex: 1;
+}
+.mrpr-note-range > :first-child {
+  flex: 2;
+}
+.mrpr-notes-off-diff:not([hidden]) {
+  display: grid;
+  gap: 0.375rem;
+}
+.mrpr-diff-note {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--pr-surface-subtle-line);
+  border-radius: 0.75rem;
+  background: var(--pr-surface-subtle);
+}
+.mrpr-annotation .mrpr-diff-note {
+  margin: 0.25rem 0.75rem;
+}
+.mrpr-note-location,
+.mrpr-notes-bar p,
+.mrpr-note-editor p {
+  margin: 0;
+}
+.mrpr-note-location {
+  color: var(--pr-muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.mrpr-note-text,
+.mrpr-note-excerpt {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mrpr-note-excerpt {
+  margin: 0.25rem 0;
+  padding: 0.375rem;
+  border-radius: 0.375rem;
+  background: var(--pr-surface);
+  direction: ltr;
+  font-family: var(--pr-font-mono);
+}
+.mrpr-file-meta:has(.mrpr-add-note) {
+  gap: 0.375rem;
+}
+.mrpr-file-meta .mrpr-add-note {
+  white-space: nowrap;
+}

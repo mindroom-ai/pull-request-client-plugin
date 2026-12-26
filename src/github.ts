@@ -7,6 +7,10 @@ import { extractGitHubBodyMeta, type GitHubBodyMeta } from './githubBody';
 import { imageSources, type ImageSources } from './images';
 import { GIT_LFS_POINTER_HEADER, MAX_DIFF_BLOB_BYTES, type DiffSource } from './diff/diffSource';
 
+/** A full GitHub commit ID, not a ref name or an abbreviated object ID. */
+export const isCommitSha = (value: unknown): value is string =>
+  typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(value);
+
 export type PullRequestRef = { owner: string; repo: string; number: number };
 
 export type Actor = {
@@ -274,7 +278,7 @@ async function readGitHub(
   signal: AbortSignal | undefined,
   accept: string,
   maxBytes?: number,
-  reload = false
+  reload: boolean | 'force' = false
 ): Promise<GitHubResponse> {
   const withToken = Boolean(token);
   const { budget, who } = budgetOf(token);
@@ -287,8 +291,10 @@ async function readGitHub(
   try {
     // GitHub allows a minute of caching, so a read just after a write could show the state from
     // before it. With a token the browser revalidates by ETag (`no-cache`), or skips cached ETags
-    // (`reload`) after a write or manual refresh. Without one a 304 still counts, so the cache serves.
-    const cache: RequestCache = token ? (reload ? 'reload' : 'no-cache') : 'default';
+    // (`reload`) after a write or manual refresh. Without one a 304 still counts, so the cache serves
+    // unless a read must verify which head owns a diff.
+    const cache: RequestCache =
+      reload === 'force' || (token && reload) ? 'reload' : token ? 'no-cache' : 'default';
     response = await githubFetch(token, path, { method: 'GET', accept, signal, cache, maxBytes });
   } catch (error) {
     // An aborted request is the caller's own doing, not a failure of GitHub.
@@ -315,7 +321,7 @@ async function getJson(
   token: GitHubAuth | undefined,
   signal: AbortSignal | undefined,
   accept: string = JSON_MEDIA,
-  reload = false
+  reload: boolean | 'force' = false
 ): Promise<unknown> {
   const response = await readGitHub(path, token, signal, accept, undefined, reload);
   try {
@@ -487,7 +493,7 @@ export async function fetchPullRequest(
   ref: PullRequestRef,
   token: GitHubAuth | undefined,
   signal?: AbortSignal,
-  options?: { reload?: boolean }
+  options?: { reload?: boolean; verifyHead?: boolean }
 ): Promise<PullRequest> {
   const raw = record(
     await getJson(
@@ -495,7 +501,7 @@ export async function fetchPullRequest(
       token,
       signal,
       FULL_MEDIA,
-      options?.reload
+      options?.verifyHead ? 'force' : options?.reload
     )
   );
   if (!raw) throw new GitHubError('failed', 200);
@@ -569,7 +575,8 @@ function mapFiles(raw: unknown, url: string): PullRequestFile[] {
 export async function fetchPullRequestFiles(
   ref: PullRequestRef,
   token: GitHubAuth | undefined,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  verifyHead = false
 ): Promise<PullRequestFile[]> {
   const url = `${pullRequestUrl(ref)}/files`;
   const files: PullRequestFile[] = [];
@@ -577,7 +584,9 @@ export async function fetchPullRequestFiles(
     const raw = await getJson(
       `/repos/${ref.owner}/${ref.repo}/pulls/${ref.number}/files?per_page=${PAGE_SIZE}&page=${page}`,
       token,
-      signal
+      signal,
+      JSON_MEDIA,
+      verifyHead ? 'force' : false
     );
     if (!Array.isArray(raw)) throw new GitHubError('failed', 200);
     files.push(...mapFiles(raw, url));

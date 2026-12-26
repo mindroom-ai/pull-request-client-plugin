@@ -30,13 +30,15 @@ vi.mock('@mindroom/client-sdk/server', async (importOriginal) => ({
 
 vi.mock('./CodeTab', async () => {
   const { useState } = await import('react');
+  const { GitHubErrorState } = await import('./GitHubErrorState');
   type List = { status: string; items?: { id?: number; sha?: string }[] };
   const listed = (list: List, key: 'id' | 'sha') =>
     list.items ? list.items.map((item) => item[key]).join(',') : list.status;
   let mounts = 0;
   return {
     CodeTab: function CodeTab(props: {
-      files: { path: string }[];
+      files?: { path: string }[];
+      filesError?: { error: unknown; retry: () => void };
       threads: List;
       commits: List;
       commit?: string;
@@ -45,6 +47,17 @@ vi.mock('./CodeTab', async () => {
       truncatedCommits?: number;
     }) {
       const [mount] = useState(() => (mounts += 1));
+      if (!props.files) {
+        return props.filesError ? (
+          <GitHubErrorState
+            compact
+            error={props.filesError.error}
+            onRetry={props.filesError.retry}
+          />
+        ) : (
+          <p>Loading files…</p>
+        );
+      }
       return (
         <div>
           <ul aria-label="Changed files">

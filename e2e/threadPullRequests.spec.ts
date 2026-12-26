@@ -2925,3 +2925,191 @@ test("without a token, the GitHub account connected in MindRoom reads and merges
   expect(fromPage).toEqual([]);
   expect(unanswered).toEqual([]);
 });
+
+const noteFiles = (pushed: boolean) => [
+  {
+    filename: 'garden/fern.ts',
+    sha: '1'.repeat(40),
+    status: 'modified',
+    additions: 2,
+    deletions: 1,
+    patch: `@@ -4 +4,2 @@\n-oldFern();\n+${pushed ? 'pruneFern' : 'plantFern'}();\n+waterFern();`,
+  },
+  {
+    filename: 'garden/moss.ts',
+    sha: '2'.repeat(40),
+    status: 'modified',
+    additions: 1,
+    deletions: 1,
+    patch: '@@ -8 +8 @@\n-oldMoss();\n+plantMoss();',
+  },
+];
+
+const stubNoteDiff = async (page: Page) => {
+  const writes: Write[] = [];
+  const unanswered = await stubGitHub(page, writes);
+  const pull = PULLS.sessionStore;
+  const url = `https://api.github.com${pullPath(pull)}`;
+  let pushed = false;
+  await page.route(url, (route) =>
+    route.fulfill({ headers: CORS, json: apiPull(pull, pushed ? updatedSha(pull) : headSha(pull)) })
+  );
+  await page.route(`${url}/files?**`, (route) =>
+    route.fulfill({ headers: CORS, json: noteFiles(pushed) })
+  );
+  const openCode = async () => {
+    await cardChips(page, roots.sessions, pull).click();
+    await panel(page).getByRole('tab', { name: 'Code' }).click();
+  };
+  return {
+    writes,
+    unanswered,
+    openCode,
+    push: () => {
+      pushed = true;
+    },
+    sha: headSha(pull),
+  };
+};
+
+test('persists local diff notes, preserves their quotes after a push, and sends one composer batch', async ({
+  page,
+}) => {
+  test.setTimeout(3 * 60_000);
+  const { openCode, push, sha, writes, unanswered } = await stubNoteDiff(page);
+  await openRoom(page);
+  await openCode();
+  const code = panel(page);
+  const fernNote = 'Document the fern watering interval.';
+  const mossNote = 'Is daily misting enough for moss?';
+  const fernHeader = code.locator('[data-diffs-header]').filter({ hasText: 'garden/fern.ts' });
+  const addFern = code.getByRole('button', { name: 'Add note for garden/fern.ts' });
+  await fernHeader.getByRole('checkbox', { name: 'Viewed' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(addFern).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(code.getByRole('textbox', { name: 'Start line' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  const end = code.getByRole('textbox', { name: 'End line' });
+  await expect(end).toBeFocused();
+  await end.fill('5');
+  await code.getByRole('textbox', { name: 'Note', exact: true }).fill(fernNote);
+  await code.getByRole('button', { name: 'Save local note' }).click();
+  await expect(addFern).toBeFocused();
+
+  // Hover a real Pierre line number, then use its shadow-DOM gutter button.
+  await code.locator('[data-column-number="8"][data-line-type="change-deletion"]').hover();
+  await code.locator('[data-utility-button]').click();
+  const noteInput = code.getByRole('textbox', { name: 'Note', exact: true });
+  await expect(noteInput).toBeFocused();
+  await noteInput.fill(mossNote);
+  await code.getByRole('button', { name: 'Save local note' }).click();
+  await expect(code.locator('.mrpr-annotation').getByText(fernNote)).toBeVisible();
+  await expect(code.locator('.mrpr-annotation').getByText(mossNote)).toBeVisible();
+
+  await code.getByRole('button', { name: 'Close pull request panel' }).click();
+  await page.goto(`/home/${encodeURIComponent(roomId)}`);
+  await openCode();
+  const add = code.getByRole('button', { name: 'Add 2 notes to composer' });
+  await expect(add).toBeEnabled();
+  await expect(code.locator('.mrpr-annotation').getByText(fernNote)).toBeVisible();
+  await expect(code.locator('.mrpr-annotation').getByText(mossNote)).toBeVisible();
+
+  push();
+  await code.getByRole('button', { name: 'More actions' }).click();
+  await page
+    .getByRole('menu', { name: 'More actions' })
+    .getByRole('menuitem', { name: 'Refresh' })
+    .click();
+  await expect(code.locator('[data-line]').filter({ hasText: 'pruneFern();' })).toBeVisible();
+  const notesBar = code.getByRole('region', { name: 'Local diff notes' });
+  await expect(notesBar.getByText(fernNote)).toBeVisible();
+  await expect(notesBar.getByText(sha).first()).toBeVisible();
+  await expect(notesBar.locator('pre').first()).toHaveText(/plantFern\(\);\s+waterFern\(\);/);
+  await expect(code.locator('.mrpr-annotation').getByText(fernNote)).toHaveCount(0);
+
+  const sent: { body?: string; 'm.relates_to'?: unknown }[] = [];
+  page.on('request', (request) => {
+    if (
+      request.method() === 'PUT' &&
+      new URL(request.url()).pathname.includes('/send/m.room.message/')
+    ) {
+      const content = request.postDataJSON();
+      if (typeof content?.body === 'string' && content.body.includes(fernNote)) sent.push(content);
+    }
+  });
+  await add.click();
+  const thread = page.getByTestId('thread-column');
+  const composer = thread.locator('[data-editable-name="RoomInput"]');
+  await expect(composer).toBeFocused();
+  const paragraphs = composer.locator(':scope > [data-slate-node="element"]');
+  await expect(paragraphs).toContainText([
+    '### ` garden/fern.ts `',
+    'Lines: 4-5 (RIGHT)',
+    `Commit: ${sha} (PR diff)`,
+    '```',
+    'plantFern();',
+    'waterFern();',
+    '```',
+    `> ${fernNote}`,
+    '### ` garden/moss.ts `',
+    'Lines: 8 (LEFT)',
+    `Commit: ${sha} (PR diff)`,
+    '```',
+    'oldMoss();',
+    '```',
+    `> ${mossNote}`,
+  ]);
+  expect(sent).toHaveLength(0);
+  await thread.getByRole('button', { name: 'Send message', exact: true }).click();
+  await expect
+    .poll(() => sent)
+    .toEqual([
+      expect.objectContaining({
+        body: expect.stringContaining(`> ${mossNote}`),
+        'm.relates_to': expect.objectContaining({ rel_type: 'm.thread', event_id: roots.sessions }),
+      }),
+    ]);
+  await expect(notesBar).toHaveCount(0);
+  expect(writes).toEqual([]);
+  expect(unanswered).toEqual([]);
+});
+
+test('on a phone a touch selection opens the same range editor and Copy preserves the note', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(3 * 60_000);
+  const context = await browser.newContext({ baseURL, ...PHONE_CONTEXT });
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text: string) => sessionStorage.setItem('copied-test', text) },
+    });
+  });
+  const page = await context.newPage();
+  try {
+    const { openCode, writes, sha } = await stubNoteDiff(page);
+    await openRoom(page);
+    await openCode();
+    const code = panel(page);
+    await code.locator('[data-column-number="5"]').tap();
+    await code.getByRole('button', { name: 'Note selection in garden/fern.ts' }).tap();
+    const start = code.getByRole('textbox', { name: 'Start line' });
+    await expect(start).toHaveValue('5');
+    await start.fill('4');
+    await code
+      .getByRole('textbox', { name: 'Note', exact: true })
+      .fill('Check the first two lines.');
+    await code.getByRole('button', { name: 'Save local note' }).tap();
+    await expect(code.getByRole('button', { name: 'Add 1 note to composer' })).toBeDisabled();
+    await expect(code.getByText(/panel covers the thread composer/)).toBeVisible();
+    await code.getByRole('button', { name: 'Copy notes' }).tap();
+    await expect
+      .poll(() => page.evaluate(() => sessionStorage.getItem('copied-test')))
+      .toContain(`Lines: 4-5 (RIGHT)\nCommit: ${sha}`);
+    await expect(code.getByText('1 local note', { exact: true })).toBeVisible();
+    expect(writes).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
