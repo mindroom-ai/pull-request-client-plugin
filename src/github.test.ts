@@ -236,6 +236,40 @@ describe('fetchPullRequestFiles', () => {
     expect(String(fetchMock.mock.calls[0]![0])).toContain('/pulls/1/files?per_page=100&page=1');
   });
 
+  it('uses the same-page head for deletions, and checks an all-deleted page against an immutable comparison', async () => {
+    const base = 'a'.repeat(40);
+    const head = 'b'.repeat(40);
+    const removed = {
+      filename: 'old.ts',
+      status: 'removed',
+      patch: '@@ -1 +0,0 @@\n-old',
+      contents_url: `https://api.github.com/repos/a/b/contents/old.ts?ref=${base}`,
+    };
+    const added = {
+      filename: 'fresh.ts',
+      status: 'added',
+      patch: '@@ -0,0 +1 @@\n+fresh',
+      contents_url: `https://api.github.com/repos/a/b/contents/fresh.ts?ref=${head}`,
+    };
+    let entries = [removed, added];
+    let comparison = [removed];
+    const request = vi.fn(async (url: string) =>
+      json(url.includes('/compare/') ? { files: comparison } : entries)
+    );
+    vi.stubGlobal('fetch', request);
+    const read = () => fetchPullRequestFiles(ref, undefined, undefined, head, base);
+    expect((await read()).matchesHead).toBe(true);
+    expect(request).toHaveBeenCalledTimes(1);
+    entries = [removed];
+    expect((await read()).matchesHead).toBe(true);
+    expect(request.mock.calls.at(-1)?.[0]).toContain(`/compare/${base}...${head}?per_page=1`);
+    comparison = [{ ...removed, patch: '@@ -1 +0,0 @@\n-different' }];
+    expect(await read()).toMatchObject({
+      matchesHead: false,
+      files: [{ path: 'old.ts', patch: removed.patch }],
+    });
+  });
+
   it('maps a file', async () => {
     vi.stubGlobal('fetch', () =>
       Promise.resolve(

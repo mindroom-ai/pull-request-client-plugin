@@ -3126,6 +3126,23 @@ test('on a phone a touch selection opens the same range editor and Copy preserve
     const code = panel(page);
     const number = code.locator('[data-column-number="5"]');
     await expect(number).toBeVisible();
+    const diff = code.locator('.mrpr-diff-view');
+    const box = await number.boundingBox();
+    expect(box).not.toBeNull();
+    const x = Math.round(box!.x + box!.width / 2);
+    const y = Math.round(box!.y + box!.height / 2);
+    const touch = await context.newCDPSession(page);
+    const dispatch = (type: 'touchStart' | 'touchMove' | 'touchEnd', offset = 0) =>
+      touch.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [{ x, y: y - offset }],
+      });
+    await dispatch('touchStart');
+    for (const offset of [10, 30, 60, 100, 150]) await dispatch('touchMove', offset);
+    await dispatch('touchEnd');
+    await touch.detach();
+    await expect.poll(() => diff.evaluate((element) => element.scrollTop)).toBeGreaterThan(30);
+    await diff.evaluate((element) => element.scrollTo(0, 0));
     await shot(page, 'b2-phone-add');
     await number.tap();
     await shot(page, 'b2-phone-selection');

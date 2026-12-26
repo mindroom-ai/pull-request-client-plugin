@@ -440,10 +440,19 @@ export function usePullRequestFiles(
   enabled: boolean
 ) {
   const access = useGitHubAccess();
+  const summaryKey = keyOf(ref, access.key);
   return useQuery({
-    queryKey: [...keyOf(ref, access.key), 'files', headSha] as const,
-    queryFn: ({ signal }) =>
-      fetchPullRequestFiles(ref as PullRequestRef, access.authFor(access.key), signal, headSha),
+    queryKey: [...summaryKey, 'files', headSha] as const,
+    queryFn: ({ client, signal }) => {
+      const summary = client.getQueryData<PullRequest>(summaryKey);
+      return fetchPullRequestFiles(
+        ref as PullRequestRef,
+        access.authFor(access.key),
+        signal,
+        headSha,
+        summary?.headSha === headSha ? summary.baseSha : undefined
+      );
+    },
     enabled: enabled && ref !== undefined && !access.pending,
     staleTime: STALE_TIME,
     gcTime: FILES_GC_TIME,

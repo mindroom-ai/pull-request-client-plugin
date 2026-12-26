@@ -53,6 +53,7 @@ export type PullRequest = {
   createdAt: string;
   updatedAt: string;
   baseRef: string;
+  baseSha?: string;
   headRef: string;
   additions: number;
   deletions: number;
@@ -538,6 +539,7 @@ export async function fetchPullRequest(
     createdAt: text(raw.created_at),
     updatedAt: text(raw.updated_at),
     baseRef: text(base?.ref),
+    baseSha: textOrNull(base?.sha) ?? undefined,
     headRef: text(head?.ref),
     additions: count(raw.additions),
     deletions: count(raw.deletions),
@@ -576,39 +578,65 @@ export async function fetchPullRequestFiles(
   ref: PullRequestRef,
   token: GitHubAuth | undefined,
   signal?: AbortSignal,
-  head = ''
+  head = '',
+  base?: string
 ): Promise<{ files: PullRequestFile[]; matchesHead: boolean }> {
   const url = `${pullRequestUrl(ref)}/files`;
   const files: PullRequestFile[] = [];
   let matchesHead = isCommitSha(head);
-  // The file's `sha` identifies its blob. Its Contents URL identifies the PR head the patch
-  // came from, even if different pages come from different browser cache entries.
-  const headOf = (file: unknown) =>
-    new URLSearchParams(text(record(file)?.contents_url).split('?')[1]).get('ref');
+  const removedWithoutHead: PullRequestFile[] = [];
+  // A Contents URL names the PR head, except for deletions, where it names the base.
+  // All files in one response share a head, but different cached pages can disagree.
+  const headsOf = (entries: unknown[]) =>
+    list(entries)
+      .filter((file) => file.status !== 'removed')
+      .map((file) => new URLSearchParams(text(file.contents_url).split('?')[1]).get('ref'));
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const path = `/repos/${ref.owner}/${ref.repo}/pulls/${ref.number}/files?per_page=${PAGE_SIZE}&page=${page}`;
-    let raw = await getJson(path, token, signal);
+    const path = `${repoPath(ref)}/pulls/${ref.number}/files?per_page=${PAGE_SIZE}&page=${page}`;
+    const raw = await getJson(path, token, signal);
     if (!Array.isArray(raw)) throw new GitHubError('failed', 200);
-    let entries = raw as unknown[];
-    if (
-      !token &&
-      isCommitSha(head) &&
-      entries.some((file) => {
-        const got = headOf(file);
-        return isCommitSha(got) && got !== head;
-      })
-    ) {
-      // Only pay to revalidate a page that could have come from the previous head's HTTP cache.
+    let entries = raw;
+    let heads = matchesHead ? headsOf(entries) : [];
+    if (!token && heads.some((got) => isCommitSha(got) && got !== head)) {
+      // Only pay to revalidate a page known to have a different head.
       try {
-        raw = await getJson(path, token, signal, JSON_MEDIA, 'validate');
-        if (Array.isArray(raw)) entries = raw;
+        const fresh = await getJson(path, token, signal, JSON_MEDIA, 'validate');
+        if (Array.isArray(fresh)) {
+          entries = fresh;
+          heads = headsOf(entries);
+        }
       } catch {
         signal?.throwIfAborted();
       }
     }
-    matchesHead &&= entries.every((file) => headOf(file) === head);
-    files.push(...mapFiles(entries, url));
+    const batch = mapFiles(entries, url);
+    if (matchesHead && heads.length === 0)
+      removedWithoutHead.push(...batch.filter((file) => file.patch));
+    else matchesHead &&= heads.every((got) => got === head);
+    files.push(...batch);
     if (entries.length < PAGE_SIZE) break;
+  }
+  if (matchesHead && removedWithoutHead.length > 0) {
+    matchesHead = false;
+    // A deletion-only page can't attest its own head. Match its patches against an immutable
+    // comparison; if unavailable, keep the files readable without letting a note mislabel them.
+    if (isCommitSha(base)) {
+      try {
+        const compared = record(
+          await getJson(`${repoPath(ref)}/compare/${base}...${head}?per_page=1`, token, signal)
+        );
+        const removed = new Map(
+          mapFiles(compared?.files, url)
+            .filter((file) => file.status === 'removed')
+            .map((file) => [file.path, file.patch])
+        );
+        matchesHead = removedWithoutHead.every(
+          (file) => file.status === 'removed' && removed.get(file.path) === file.patch
+        );
+      } catch {
+        signal?.throwIfAborted();
+      }
+    }
   }
   return { files, matchesHead };
 }
