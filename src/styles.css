@@ -788,11 +788,14 @@
   margin-block: 0.5rem;
   margin-inline: 0.75rem;
   padding: 0.75rem;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  font-size: 0.8125rem;
+}
+.mrpr-thread-card,
+.mrpr-diff-note {
   border: 1px solid var(--pr-surface-subtle-line);
   border-radius: 0.75rem;
   background: var(--pr-surface-subtle);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
-  font-size: 0.8125rem;
 }
 .mrpr-thread-card-head {
   display: flex;
@@ -3606,9 +3609,6 @@ button.mrpr-thread-menu-item[aria-current='true'] .mrpr-details-title {
 }
 .mrpr-diff-note {
   padding: 0.5rem 0.75rem;
-  border: 1px solid var(--pr-surface-subtle-line);
-  border-radius: 0.75rem;
-  background: var(--pr-surface-subtle);
 }
 .mrpr-annotation .mrpr-diff-note {
   margin: 0.25rem 0.75rem;

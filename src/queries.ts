@@ -440,8 +440,24 @@ export function usePullRequestFiles(
   enabled: boolean
 ) {
   const access = useGitHubAccess();
+  const client = useQueryClient();
+  const filesKey = [...keyOf(ref, access.key), 'files'] as const;
   return useQuery({
-    queryKey: [...keyOf(ref, access.key), 'files', headSha] as const,
+    queryKey: [...filesKey, headSha] as const,
+    // Keep the previous files through loading and errors, like a refetch on the same key.
+    // Seed as stale and read-only: only the new head's own read can enable notes.
+    initialData: () => {
+      const previous = client
+        .getQueryCache()
+        .findAll({ queryKey: filesKey })
+        .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
+        .find((query) => query.state.data !== undefined);
+      const data =
+        previous &&
+        client.getQueryData<Awaited<ReturnType<typeof fetchPullRequestFiles>>>(previous.queryKey);
+      return data && { ...data, matchesHead: false };
+    },
+    initialDataUpdatedAt: 0,
     queryFn: ({ signal }) =>
       fetchPullRequestFiles(ref as PullRequestRef, access.authFor(access.key), signal, headSha),
     enabled: enabled && ref !== undefined && !access.pending,

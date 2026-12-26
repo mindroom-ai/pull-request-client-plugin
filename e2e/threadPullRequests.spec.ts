@@ -1249,10 +1249,11 @@ test('the Code tab hydrates a partial diff on expand and upgrades docstring high
   await expandedNumber.hover();
   await expect(expandedNumber.locator('[data-utility-button]')).toBeHidden();
   await expandedNumber.click();
-  await expect(code.getByRole('button', { name: `Add note for ${greenhousePath}` })).toBeVisible();
-  await expect(
-    code.getByRole('button', { name: `Note selection in ${greenhousePath}` })
-  ).toHaveCount(0);
+  await code.getByRole('button', { name: `Add note for ${greenhousePath}` }).click();
+  await expect(code.getByRole('textbox', { name: 'Start line' })).not.toHaveValue(
+    (await expandedNumber.getAttribute('data-column-number'))!
+  );
+  await code.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(unanswered).toEqual([]);
 });
 
@@ -1269,9 +1270,6 @@ const ZOOM_FILE = {
 /** The font size of `locator`'s element, in px. */
 const fontSize = (locator: Locator) =>
   locator.evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
-/** The line height of `locator`'s element, in px. */
-const lineHeight = (locator: Locator) =>
-  locator.evaluate((element) => parseFloat(getComputedStyle(element).lineHeight));
 /** The height of `locator`'s element, in px to a hundredth. */
 const height = (locator: Locator) =>
   locator.evaluate((element) => Math.round(element.getBoundingClientRect().height * 100) / 100);
@@ -1316,10 +1314,20 @@ test("Page Zoom scales the panel's text, its diffs and its file tree", async ({ 
     const row = panel(page).getByRole('treeitem', { name: 'store.ts' });
     await expect(row).toBeVisible();
     await shot(page, `zoom-${pageZoom}-code`);
+    // Pierre may recycle the line after the tree opens; sample both styles on one attached row.
+    let diffText = { line: NaN, lineHeight: NaN };
+    await expect
+      .poll(async () => {
+        diffText = await line.evaluate((element) => {
+          const { fontSize, lineHeight } = getComputedStyle(element);
+          return { line: parseFloat(fontSize), lineHeight: parseFloat(lineHeight) };
+        });
+        return Object.values(diffText).every(Number.isFinite);
+      })
+      .toBe(true);
     return {
       ...text,
-      line: await fontSize(line),
-      lineHeight: await lineHeight(line),
+      ...diffText,
       row: await fontSize(row),
       rowHeight: await height(row),
     };
@@ -2970,15 +2978,17 @@ const stubNoteDiff = async (page: Page) => {
   await page.route(url, (route) =>
     route.fulfill({ headers: CORS, json: apiPull(pull, pushed ? updatedSha(pull) : headSha(pull)) })
   );
-  await page.route(`${url}/files?**`, (route) =>
-    route.fulfill({
+  let filesReady: Promise<void> | undefined;
+  await page.route(`${url}/files?**`, async (route) => {
+    await filesReady;
+    await route.fulfill({
       headers: CORS,
       json: noteFiles(pushed).map((file) => ({
         ...file,
         contents_url: `https://api.github.com/repos/acme/${pull.repo}/contents/${file.filename}?ref=${pushed ? updatedSha(pull) : headSha(pull)}`,
       })),
-    })
-  );
+    });
+  });
   const openCode = async () => {
     await cardChips(page, roots.sessions, pull).click();
     await panel(page).getByRole('tab', { name: 'Code' }).click();
@@ -2989,6 +2999,11 @@ const stubNoteDiff = async (page: Page) => {
     openCode,
     push: () => {
       pushed = true;
+      let resume!: () => void;
+      filesReady = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      return resume;
     },
     sha: headSha(pull),
   };
@@ -3045,18 +3060,41 @@ test('persists local diff notes, preserves their quotes after a push, and sends 
   await expect(code.locator('.mrpr-annotation').getByText(fernNote)).toBeVisible();
   await expect(code.locator('.mrpr-annotation').getByText(mossNote)).toBeVisible();
 
-  push();
+  const diff = code.locator('.mrpr-diff-view');
+  await diff.evaluate((element) => {
+    element.dataset.pushCheck = 'original';
+  });
+  const folder = code.getByRole('treeitem', { name: 'garden', exact: true });
+  // The stacked tree starts collapsed; explicitly open and then collapse this folder.
+  await expect(folder).toHaveAttribute('aria-expanded', 'false');
+  await folder.click();
+  await expect(folder).toHaveAttribute('aria-expanded', 'true');
+  await folder.click();
+  await expect(folder).toHaveAttribute('aria-expanded', 'false');
+  const resume = push();
   await code.getByRole('button', { name: 'More actions' }).click();
   await page
     .getByRole('menu', { name: 'More actions' })
     .getByRole('menuitem', { name: 'Refresh' })
     .click();
+  try {
+    await expect(addFern).toHaveCount(0);
+    await expect(diff).toHaveAttribute('data-push-check', 'original');
+    await expect(folder).toHaveAttribute('aria-expanded', 'false');
+  } finally {
+    resume();
+  }
   await expect(code.locator('[data-line]').filter({ hasText: 'pruneFern();' })).toBeVisible();
+  await expect(diff).toHaveAttribute('data-push-check', 'original');
+  await expect(folder).toHaveAttribute('aria-expanded', 'false');
+  await expect(addFern).toBeEnabled();
   const notesBar = code.getByRole('region', { name: 'Local diff notes' });
   await expect(notesBar.getByText(fernNote)).toBeVisible();
   await expect(notesBar.getByText(sha).first()).toBeVisible();
   await expect(notesBar.locator('pre').first()).toHaveText(/plantFern\(\);\s+waterFern\(\);/);
   await expect(code.locator('.mrpr-annotation').getByText(fernNote)).toHaveCount(0);
+  await expect(code.locator('.mrpr-annotation').getByText(mossNote)).toBeVisible();
+  await expect(notesBar.getByText(mossNote)).toHaveCount(0);
   await shot(page, 'b2-notes-after-push');
 
   const sent: { body?: string; 'm.relates_to'?: unknown }[] = [];
@@ -3127,25 +3165,8 @@ test('on a phone a touch selection opens the same range editor and Copy preserve
     const number = code.locator('[data-column-number="5"]');
     await expect(number).toBeVisible();
     await shot(page, 'b2-phone-add');
-    const diff = code.locator('.mrpr-diff-view');
-    const box = await number.boundingBox();
-    expect(box).not.toBeNull();
-    const x = Math.round(box!.x + box!.width / 2);
-    const y = Math.round(box!.y + box!.height / 2);
-    const touch = await context.newCDPSession(page);
-    const dispatch = (type: 'touchStart' | 'touchMove' | 'touchEnd', offset = 0) =>
-      touch.send('Input.dispatchTouchEvent', {
-        type,
-        touchPoints: type === 'touchEnd' ? [] : [{ x, y: y - offset }],
-      });
-    await dispatch('touchStart');
-    for (const offset of [10, 30, 60, 100, 150]) await dispatch('touchMove', offset);
-    await dispatch('touchEnd');
-    await touch.detach();
-    await expect.poll(() => diff.evaluate((element) => element.scrollTop)).toBeGreaterThan(30);
-    await diff.evaluate((element) => element.scrollTo(0, 0));
     await number.tap();
-    const selection = code.getByRole('button', { name: 'Note selection in garden/fern.ts' });
+    const selection = code.getByRole('button', { name: 'Add note for garden/fern.ts' });
     await expect(selection).toBeEnabled();
     await shot(page, 'b2-phone-selection');
     await selection.tap();
@@ -3168,6 +3189,28 @@ test('on a phone a touch selection opens the same range editor and Copy preserve
       code.locator('.mrpr-annotation').getByText('Check the first two lines.')
     ).toBeVisible();
     await shotBothThemes(page, 'b2-phone-copy');
+
+    // Check that swiping a line number can still pan the diff, independent of the tap above.
+    const diff = code.locator('.mrpr-diff-view');
+    await number.scrollIntoViewIfNeeded();
+    const beforeSwipe = await diff.evaluate((element) => element.scrollTop);
+    const box = await number.boundingBox();
+    expect(box).not.toBeNull();
+    const x = Math.round(box!.x + box!.width / 2);
+    const y = Math.round(box!.y + box!.height / 2);
+    const touch = await context.newCDPSession(page);
+    const dispatch = (type: 'touchStart' | 'touchMove' | 'touchEnd', offset = 0) =>
+      touch.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [{ x, y: y - offset }],
+      });
+    await dispatch('touchStart');
+    for (const offset of [10, 30, 60, 100, 150]) await dispatch('touchMove', offset);
+    await dispatch('touchEnd');
+    await touch.detach();
+    await expect
+      .poll(() => diff.evaluate((element) => element.scrollTop))
+      .toBeGreaterThan(beforeSwipe + 30);
     expect(writes).toEqual([]);
   } finally {
     await context.close();

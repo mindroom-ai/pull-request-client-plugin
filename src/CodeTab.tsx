@@ -277,7 +277,6 @@ function FileMeta({ path }: { path: string }) {
   const stat = header?.statOf(path);
   const viewed = header?.viewedOf(path);
   const changed = viewed === 'changed';
-  const selected = header?.selection?.id === path ? header.selection.range : null;
   return (
     <span className="mrpr-file-meta">
       {stat ? <PullRequestDiffStat additions={stat.additions} deletions={stat.deletions} /> : null}
@@ -313,15 +312,14 @@ function FileMeta({ path }: { path: string }) {
         <Button
           className="mrpr-add-note"
           size="sm"
-          fill={selected ? 'Soft' : 'None'}
-          pill={!!selected}
+          fill="None"
           aria-disabled={header.noteEditorOpen}
-          aria-label={t(selected ? 'notes.addSelectionFor' : 'notes.addFor', { path })}
+          aria-label={t('notes.addFor', { path })}
           onClick={(event) => {
-            if (!header.noteEditorOpen) header.addNote(path, selected, event.currentTarget);
+            if (!header.noteEditorOpen) header.addNote(path, event.currentTarget);
           }}
         >
-          {t(selected ? 'notes.addSelection' : 'notes.add')}
+          {t('notes.add')}
         </Button>
       )}
     </span>
@@ -422,7 +420,6 @@ export function CodeTab({
   headSha,
   files,
   filesError,
-  hasLinkedThreads,
   threads,
   commits,
   commit,
@@ -435,10 +432,9 @@ export function CodeTab({
   pullRequest: PullRequestRef;
   /** Verified head of the PR files. An unknown head allows reading, but not annotating. */
   headSha: string;
-  /** Undefined while the current PR files load; never the previous head's data. */
+  /** The last readable files for this PR and access, if any. */
   files: PullRequestFile[] | undefined;
   filesError?: { error: unknown; retry: () => void };
-  hasLinkedThreads?: boolean;
   threads: ListState<ReviewThread>;
   commits: ListState<Commit>;
   /** The SHA of the commit whose diff shows; undefined is All commits. */
@@ -528,12 +524,7 @@ export function CodeTab({
       ? commit
       : undefined;
   const commitFiles = useCommitFiles(pullRequest, shownCommit ?? '', shownCommit !== undefined);
-  const viewFiles =
-    shownCommit === undefined
-      ? files
-      : commitFiles.isPlaceholderData
-        ? undefined
-        : commitFiles.data;
+  const viewFiles = shownCommit === undefined ? files : commitFiles.data;
 
   // Viewed marks belong to the pull request as a whole: a file keeps its mark, against its patch
   // in the pull request, in a commit's view, and a file only a commit changes has none. A file
@@ -580,7 +571,7 @@ export function CodeTab({
   // mutated in place by `loadDiffFiles` across views or accounts.
   const scope = `pull-request:${pullRequest.owner}/${pullRequest.repo}#${
     pullRequest.number
-  }:${viewKind}:${activeSha}:${String(access.key)}:${themeKind}`;
+  }:${view}:${String(access.key)}:${themeKind}`;
   const { ignoreWhitespace, hideTests } = prefs;
   const parsedFiles = useMemo(() => {
     const patch = (viewFiles ?? [])
@@ -850,8 +841,7 @@ export function CodeTab({
     closeNoteEditor,
     noteHeader,
     canStartNote,
-    selection,
-    onSelectedLinesChange,
+    startNote,
     placed,
   } = useDiffNoteControls({
     roomId: notesRoomId,
@@ -861,7 +851,7 @@ export function CodeTab({
     commitSha: activeSha,
     viewKind,
     diffStyle: prefs.diffStyle,
-    scope,
+    viewerRef,
     diffsRef,
     foldButtonsRef,
   });
@@ -1205,7 +1195,6 @@ export function CodeTab({
     ]
   );
 
-  const { addNote } = noteHeader;
   const diffViewOptions = useMemo<StyledDiffCodeViewOptions<LineGroup>>(
     () => ({
       theme: DIFF_THEME_NAMES[themeKind],
@@ -1216,10 +1205,20 @@ export function CodeTab({
       stickyHeaders: true,
       enableLineSelection: canStartNote,
       enableGutterUtility: canStartNote,
-      onGutterUtilityClick: canStartNote ? (range, { item }) => addNote(item.id, range) : undefined,
+      onGutterUtilityClick: canStartNote
+        ? (range, { item }) => startNote(item.id, range)
+        : undefined,
       loadDiffFiles: canLoadDiffFiles ? loadDiffFiles : undefined,
     }),
-    [themeKind, prefs.diffStyle, prefs.wrap, canLoadDiffFiles, loadDiffFiles, canStartNote, addNote]
+    [
+      themeKind,
+      prefs.diffStyle,
+      prefs.wrap,
+      canLoadDiffFiles,
+      loadDiffFiles,
+      canStartNote,
+      startNote,
+    ]
   );
 
   const showCommitCut = truncatedCommits !== undefined && truncatedCommits > 0;
@@ -1399,20 +1398,17 @@ export function CodeTab({
           ) : null}
         </div>
       ) : null}
-      {store ? (
+      {store && (
         <DiffNotesBar
           notes={notes}
           offDiff={placed.offDiffNotes}
           store={store}
           editing={!!draft && !draft.file}
           editDisabled={noteHeader.noteEditorOpen}
-          hasLinkedThreads={hasLinkedThreads}
           onEdit={noteHeader.editNote}
           onRemove={noteHeader.removeNote}
         />
-      ) : hasLinkedThreads ? (
-        <p className="mrpr-code-notices mrpr-status">{t('notes.openInRoom')}</p>
-      ) : null}
+      )}
       {noteError && (
         <p className="mrpr-status" role="alert">
           {t(`notes.${noteError}`)}
@@ -1463,8 +1459,6 @@ export function CodeTab({
                   viewerRef={viewerRef}
                   items={items}
                   options={diffViewOptions}
-                  selectedLines={selection}
-                  onSelectedLinesChange={onSelectedLinesChange}
                   renderCodeViewHeader={renderCodeViewHeader}
                   renderCodeViewFooter={renderWithoutDiff}
                   renderHeaderPrefix={renderHeaderPrefix}

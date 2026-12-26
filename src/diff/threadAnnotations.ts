@@ -71,8 +71,8 @@ export function placeAnnotations(
   for (const note of notes) {
     const file = filesByPath.get(note.path);
     if (
-      note.commitSha !== view.commitSha ||
       note.viewKind !== view.viewKind ||
+      (view.viewKind === 'commit' && note.commitSha !== view.commitSha) ||
       !file ||
       diffNoteExcerpt(file, note, view.diffStyle) !== note.codeExcerpt
     ) {

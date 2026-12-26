@@ -12,17 +12,14 @@ const draft: DiffNoteEditorState = {
   file: parsePatchFiles(
     'diff --git a/nursery.ts b/nursery.ts\n--- a/nursery.ts\n+++ b/nursery.ts\n@@ -5,2 +5,2 @@\n-old\n+new\n context\n'
   )[0]!.files[0]!,
-  note: {
-    id: 'nursery-note',
-    path: 'nursery.ts',
-    side: 'RIGHT',
-    startLine: 5,
-    endLine: 5,
-    commitSha: 'd'.repeat(40),
-    viewKind: 'commit',
-    body: '',
-    codeExcerpt: '',
-  },
+  id: 'nursery-note',
+  path: 'nursery.ts',
+  side: 'RIGHT',
+  start: '5',
+  end: '5',
+  commitSha: 'd'.repeat(40),
+  viewKind: 'commit',
+  body: '',
 };
 
 function Editor(props: Pick<React.ComponentProps<typeof DiffNoteEditor>, 'onSave' | 'onClose'>) {
@@ -75,7 +72,11 @@ it('focuses the editable range, validates it on the chosen side, and keeps text 
   expect(textarea.value).toBe(' Retain the old option. ');
   expect(close).not.toHaveBeenCalled();
   expect(save).toHaveBeenCalledExactlyOnceWith({
-    ...draft.note,
+    id: draft.id,
+    path: draft.path,
+    commitSha: draft.commitSha,
+    viewKind: draft.viewKind,
+    startLine: 5,
     side: 'LEFT',
     endLine: 6,
     body: 'Retain the old option.',

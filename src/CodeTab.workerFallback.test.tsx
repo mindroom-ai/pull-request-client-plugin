@@ -27,7 +27,7 @@ vi.mock('@pierre/diffs/react', async (importOriginal) => {
   return {
     CodeView: forwardRef(function CodeView(_props, ref) {
       captured.manager = useContext(actual.WorkerPoolContext);
-      useImperativeHandle(ref, () => ({ scrollTo: vi.fn() }));
+      useImperativeHandle(ref, () => ({ scrollTo: vi.fn(), clearSelectedLines: vi.fn() }));
       return <div data-testid="diff-view" />;
     }),
     WorkerPoolContext: actual.WorkerPoolContext,

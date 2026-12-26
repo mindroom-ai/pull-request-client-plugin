@@ -15,6 +15,7 @@ import {
 } from './testing/matrixClient';
 import PullRequestPanel from './PullRequestPanel';
 import { resetPullRequestActions } from './actions/usePullRequestActions';
+import { pullRequestKey } from './queries';
 import { useShownPullRequest } from './shownPullRequest';
 import { githubServer } from './testing/mindroomServer';
 
@@ -38,6 +39,7 @@ vi.mock('./CodeTab', async () => {
   return {
     CodeTab: function CodeTab(props: {
       notesRoomId: string | null;
+      headSha: string;
       files?: { path: string }[];
       filesError?: { error: unknown; retry: () => void };
       threads: List;
@@ -66,6 +68,7 @@ vi.mock('./CodeTab', async () => {
               <li key={file.path}>{file.path}</li>
             ))}
           </ul>
+          <p data-testid="notes-head">{props.headSha}</p>
           <p data-testid="notes-room">{props.notesRoomId ?? 'No room'}</p>
           <p data-testid="code-threads">{listed(props.threads, 'id')}</p>
           <p data-testid="code-commits">{listed(props.commits, 'sha')}</p>
@@ -372,6 +375,44 @@ describe('PullRequestPanel', () => {
     await click(view.getByRole('tab', { name: 'Code' }));
     expect(await view.findByText('src/a.ts')).toBeTruthy();
     expect(filesRequests()).toHaveLength(1);
+  });
+
+  it('keeps the Code files mounted when the summary reports a new head and the files read fails', async () => {
+    const ref = { owner: 'acme', repo: 'garden', number: 8 };
+    const previous = 'a'.repeat(40);
+    let head = previous;
+    let finish!: (value: Response) => void;
+    fetchMock.mockImplementation(async (url) => {
+      if (!url.includes('/files?'))
+        return respond(pull({ title: 'Review garden changes', head: { sha: head } }));
+      return head === previous
+        ? respond([{ filename: 'garden/fern.ts', status: 'modified' }])
+        : new Promise<Response>((resolve) => {
+            finish = resolve;
+          });
+    });
+    const view = await show(ref);
+    await view.findByText('Review garden changes');
+    await click(view.getByRole('tab', { name: 'Code' }));
+    const file = await view.findByText('garden/fern.ts');
+    expect(view.getByTestId('notes-head').textContent).toBe(previous);
+
+    head = 'b'.repeat(40);
+    // Only the summary was refreshed. The changed head should start its own files read.
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: [...pullRequestKey(ref), false], exact: true });
+    });
+    await waitUntil(() => expect(filesRequests()).toHaveLength(2));
+    expect(view.queryByText('garden/fern.ts')).toBe(file);
+    expect(view.getByTestId('notes-head').textContent).toBe('');
+
+    await act(async () => finish(respond({}, 404)));
+    await waitUntil(() => {
+      const files = client.getQueryState([...pullRequestKey(ref), false, 'files', head]);
+      expect(files?.status).toBe('error');
+    });
+    expect(view.queryByText('garden/fern.ts')).toBe(file);
+    expect(view.getByTestId('notes-head').textContent).toBe('');
   });
 
   it('shows the error state when the files do not load', async () => {

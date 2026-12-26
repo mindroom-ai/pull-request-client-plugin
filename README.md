@@ -41,10 +41,12 @@ Click any pull request link or chip to open it beside the conversation (click ag
 From the standalone **Pull Requests** page, open a linked session to use local diff notes.
 In the room panel’s **Code** tab, use the gutter’s **+** or a file header’s **Add note** to quote lines on either side of a diff.
 Use the file header form to enter a start and end line with a keyboard or on a touchscreen.
-You can also tap a line number and choose **Note selection** in its file header.
+You can also tap a line number and choose **Add note** in its file header.
 Notes can quote lines in the original diff, but not the extra unchanged lines revealed by expanding context.
 Notes stay in this browser for the signed-in account, room, and pull request until you remove them or the composer accepts them.
-If you switch commits, hide a file, or a new push changes the diff, the notes that no longer apply appear above the diff with their original commit and code.
+After a push, a note stays inline if its file, side, line range, and quoted code still match.
+Notes that do not match the displayed diff appear above it with their original commit and code.
+The composer gets the original commit and code even when a note stays inline.
 
 Use **Add notes to composer** to append one formatted batch to the open thread’s draft, then review and send it yourself.
 If you cannot add to the composer, use **Copy notes** and paste them into the thread.

@@ -10,14 +10,12 @@ export function DiffNotesBar({
   offDiff,
   store,
   editing,
-  hasLinkedThreads,
   ...actions
 }: NoteActions & {
   notes: readonly DiffNote[];
   offDiff: readonly DiffNote[];
   store: ReturnType<typeof createDiffNoteStore>;
   editing: boolean;
-  hasLinkedThreads?: boolean;
 }) {
   const t = usePluginTranslation('pull-requests');
   const append = useAppendToShownThread();
@@ -56,11 +54,6 @@ export function DiffNotesBar({
             setFeedback(undefined);
             const result = store.handoff(append);
             setStatus(result && result !== 'added' ? t(`notes.${result}`) : undefined);
-            // Normally the SDK cannot append with a covering panel. Only close after acceptance.
-            if (result === 'added') {
-              if (phone) panel?.close();
-              else if (frame?.layout === 'filled') frame.setLayout('beside');
-            }
           }}
         >
           {t('notes.append', { count: notes.length })}
@@ -82,7 +75,7 @@ export function DiffNotesBar({
       </div>
       {reason && (
         <p id={reasonId} className="mrpr-status">
-          {t(reason)} {!append && hasLinkedThreads && t('notes.linkedHint')}
+          {t(reason)}
         </p>
       )}
       {message && (

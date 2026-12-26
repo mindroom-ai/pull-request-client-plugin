@@ -74,11 +74,8 @@ export const en = {
   noDiff: 'No diff to show',
   notes: {
     local: 'Local diff notes',
-    openInRoom: 'To use local diff notes, open this pull request in a linked session.',
     add: 'Add note',
     addFor: 'Add note for {{path}}',
-    addSelection: 'Note selection',
-    addSelectionFor: 'Note selection in {{path}}',
     edit: 'Edit note',
     remove: 'Remove note',
     cancel: 'Cancel',
@@ -106,7 +103,6 @@ export const en = {
     panelCovers:
       'This panel covers the thread composer. Copy notes and paste them into the thread.',
     noComposer: 'Adding notes requires an open, writable main thread composer.',
-    linkedHint: 'Use the linked threads control in the panel header to open a thread.',
     refused: 'The composer did not accept the notes. Your local notes are unchanged.',
     cleanupError: 'Notes were added to the composer but could not be cleared from local storage.',
     copied: 'Notes copied.',

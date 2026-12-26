@@ -4,14 +4,15 @@ import { Button, NativeSelect, TextAreaField, TextField } from '@mindroom/client
 import type { FileDiffMetadata } from '@pierre/diffs';
 import { diffNoteExcerpt, type DiffNote, type DiffNoteRange } from './diffNotes';
 
-export type DiffNoteEditorState = {
-  note: DiffNote;
+export type DiffNoteEditorState = Pick<
+  DiffNote,
+  'id' | 'path' | 'commitSha' | 'viewKind' | 'body' | 'side'
+> & {
   file?: FileDiffMetadata;
+  codeExcerpt?: string;
   focusRange?: boolean;
-  body?: string;
-  side?: DiffNoteRange['side'];
-  start?: string;
-  end?: string;
+  start: string;
+  end: string;
   error?: 'invalidRange' | 'storageError';
 };
 
@@ -79,22 +80,16 @@ export function DiffNoteEditor({
   onClose: () => void;
 }) {
   const t = usePluginTranslation('pull-requests');
-  const {
-    body = draft.note.body,
-    side = draft.note.side,
-    start = String(draft.note.startLine),
-    end = String(draft.note.endLine),
-    error,
-  } = draft;
+  const { id, path, commitSha, viewKind, body, side, start, end, error, file, focusRange } = draft;
   const startRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
-    (draft.focusRange ? startRef.current : bodyRef.current)?.focus();
-  }, [draft.focusRange]);
+    (focusRange ? startRef.current : bodyRef.current)?.focus();
+  }, [focusRange]);
   return (
     <form
       className="mrpr-note-editor"
-      aria-label={t(draft.file ? 'notes.add' : 'notes.edit')}
+      aria-label={t(file ? 'notes.add' : 'notes.edit')}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.stopPropagation();
@@ -106,22 +101,21 @@ export function DiffNoteEditor({
         event.preventDefault();
         if (!body.trim()) return;
         const range = { side, startLine: Number(start), endLine: Number(end) };
-        const codeExcerpt = draft.file
-          ? diffNoteExcerpt(draft.file, range)
-          : draft.note.codeExcerpt;
+        const codeExcerpt = file ? diffNoteExcerpt(file, range) : draft.codeExcerpt;
         if (codeExcerpt === undefined) {
           onChange({ error: 'invalidRange' });
           startRef.current?.focus();
           return;
         }
-        if (onSave({ ...draft.note, ...range, codeExcerpt, body: body.trim() })) onClose();
+        if (onSave({ id, path, commitSha, viewKind, ...range, codeExcerpt, body: body.trim() }))
+          onClose();
         else onChange({ error: 'storageError' });
       }}
     >
       <p className="mrpr-note-location" dir="auto">
-        {draft.note.path} · <code>{draft.note.commitSha}</code>
+        {path} · <code>{commitSha}</code>
       </p>
-      {draft.file && (
+      {file && (
         <div className="mrpr-note-range">
           <NativeSelect
             label={t('notes.side')}

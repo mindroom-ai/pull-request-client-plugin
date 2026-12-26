@@ -4,6 +4,7 @@ import { usePluginStorage, type PluginStorage } from '@mindroom/client-sdk/core'
 import type { FileDiffMetadata } from '@pierre/diffs';
 import { isCommitSha, type PullRequestRef } from '../github';
 import type { CodePrefs } from './codePrefs';
+import { notifyStorage, subscribeStorage } from './storageNotifications';
 
 export type DiffNote = {
   id: string;
@@ -143,21 +144,11 @@ export function formatDiffNotes(notes: readonly DiffNote[]): string {
     .join('\n\n');
 }
 
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  window.addEventListener('storage', listener);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener('storage', listener);
-  };
-};
-
 export function createDiffNoteStore(storage: PluginStorage, key: string) {
   const read = () => parseDiffNotes(storage.getItem(key));
   const write = (notes: readonly DiffNote[]) => {
     if (!storage.setItem(key, JSON.stringify(notes))) return false;
-    listeners.forEach((listener) => listener());
+    notifyStorage();
     return true;
   };
 
@@ -184,7 +175,7 @@ export function createDiffNoteStore(storage: PluginStorage, key: string) {
 
 export function useDiffNotes(key: string | undefined) {
   const storage = usePluginStorage('pull-requests');
-  const raw = useSyncExternalStore(subscribe, () =>
+  const raw = useSyncExternalStore(subscribeStorage, () =>
     key === undefined ? null : storage.getItem(key)
   );
   return {

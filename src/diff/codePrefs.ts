@@ -6,6 +6,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { usePluginStorage } from '@mindroom/client-sdk/core';
 import type { DistributionMetric, DistributionView } from './lineDistribution.logic';
 import { TREE_DEFAULT_WIDTH } from './treeWidth.logic';
+import { notifyStorage, subscribeStorage } from './storageNotifications';
 
 export type CodePrefs = {
   hideTests: boolean;
@@ -72,21 +73,9 @@ function readCodePrefs(raw: string | null): CodePrefs {
   };
 }
 
-// Every Code tab reads the choices from storage; this set tells all of them when one changes them.
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  // Another tab of the same account changes them too.
-  window.addEventListener('storage', listener);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener('storage', listener);
-  };
-};
-
 export function useCodePrefs(): CodePrefs & { update(change: Partial<CodePrefs>): void } {
   const storage = usePluginStorage('pull-requests');
-  const raw = useSyncExternalStore(subscribe, () => storage.getItem(KEY));
+  const raw = useSyncExternalStore(subscribeStorage, () => storage.getItem(KEY));
   return useMemo(
     () => ({
       ...readCodePrefs(raw),
@@ -94,7 +83,7 @@ export function useCodePrefs(): CodePrefs & { update(change: Partial<CodePrefs>)
         // From what is stored now, which another tab may have changed since this render read it.
         const next = { ...readCodePrefs(storage.getItem(KEY)), ...change };
         storage.setItem(KEY, JSON.stringify(next));
-        listeners.forEach((listener) => listener());
+        notifyStorage();
       },
     }),
     [raw, storage]

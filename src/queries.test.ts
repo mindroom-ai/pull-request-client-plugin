@@ -280,3 +280,37 @@ it.each([false, true])(
     expect(await view.findByText('plant.ts')).toBeTruthy();
   }
 );
+
+it.each(['PR', 'access'] as const)('does not seed files from another %s', async (scope) => {
+  client = new QueryClient();
+  const head = 'a'.repeat(40);
+  const request = vi
+    .fn<() => Promise<Response>>()
+    .mockResolvedValueOnce(Response.json([{ filename: 'old-garden.ts' }]))
+    .mockImplementation(() => new Promise(() => {}));
+  vi.stubGlobal('fetch', request);
+  const mount = (ref: typeof REF, sha: string) => {
+    function Probe() {
+      const { data } = usePullRequestFiles(ref, sha, true);
+      return createElement('p', null, data?.files[0]?.path ?? 'Loading files');
+    }
+    return renderPluginComponent(
+      createElement(QueryClientProvider, { client }, createElement(Probe)),
+      { id: 'pull-requests', plugin }
+    );
+  };
+  const previous = await mount(REF, head);
+  await previous.findByText('old-garden.ts');
+  previous.unmount();
+
+  if (scope === 'access')
+    localStorage.setItem(
+      'mindroom.plugin:%40plugin-tester%3Aexample.org/pull-requests/githubToken',
+      'test-github-token'
+    );
+  const next = await mount(scope === 'PR' ? { ...REF, number: 8 } : REF, 'b'.repeat(40));
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(next.queryByText('old-garden.ts')).toBeNull();
+  expect(next.getByText('Loading files')).toBeTruthy();
+  next.unmount();
+});

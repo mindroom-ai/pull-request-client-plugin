@@ -1,7 +1,9 @@
 import { useMatrixClient } from '@mindroom/client-sdk/matrix';
-import type { CodeViewLineSelection, FileDiffMetadata, SelectedLineRange } from '@pierre/diffs';
+import type { FileDiffMetadata, SelectedLineRange } from '@pierre/diffs';
+import type { CodeViewHandle } from '@pierre/diffs/react';
 import {
   useCallback,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -21,7 +23,7 @@ import {
   type DiffNoteView,
 } from './diffNotes';
 import { resolveFileDiffPath } from './diffRendering';
-import { placeAnnotations } from './threadAnnotations';
+import { placeAnnotations, type LineGroup } from './threadAnnotations';
 
 // Only open drafts live here, for the lifetime of the signed-in client in this tab.
 // Saved notes still have one owner: the account-scoped storage in useDiffNotes.
@@ -54,7 +56,7 @@ export function useDiffNoteControls({
   commitSha,
   viewKind,
   diffStyle,
-  scope,
+  viewerRef,
   diffsRef,
   foldButtonsRef,
 }: DiffNoteView & {
@@ -62,7 +64,7 @@ export function useDiffNoteControls({
   pullRequest: PullRequestRef;
   renderedDiffs: readonly FileDiffMetadata[];
   threads: readonly ReviewThread[];
-  scope: string;
+  viewerRef: RefObject<CodeViewHandle<LineGroup, undefined> | null>;
   diffsRef: RefObject<HTMLDivElement | null>;
   foldButtonsRef: RefObject<Map<string, HTMLButtonElement>>;
 }) {
@@ -93,33 +95,26 @@ export function useDiffNoteControls({
     () => new Map(renderedDiffs.map((file) => [resolveFileDiffPath(file), file])),
     [renderedDiffs]
   );
-  const [selectionState, setSelection] = useState<{
-    scope: string;
-    value: CodeViewLineSelection;
-  }>();
-  const selection = selectionState?.scope === scope ? selectionState.value : null;
-  const noteSelection = useMemo(() => {
-    if (!selection) return null;
-    const file = shownByPath.get(selection.id);
-    return file && diffNoteExcerpt(file, noteRangeFromSelection(selection.range)) !== undefined
-      ? selection
-      : null;
-  }, [selection, shownByPath]);
+  useLayoutEffect(() => {
+    viewerRef.current?.clearSelectedLines();
+  }, [viewerRef, renderedDiffs, commitSha, diffStyle]);
   const noteActionsEnabled = !!store && isCommitSha(commitSha);
   const canAddNote = useCallback(
     (path: string) => noteActionsEnabled && !!shownByPath.get(path)?.hunks.length,
     [noteActionsEnabled, shownByPath]
   );
-  const addNote = useCallback(
+  const startNote = useCallback(
     (path: string, range: SelectedLineRange | null, opener?: HTMLElement) => {
       const file = shownByPath.get(path);
       const firstRight = file?.hunks.find((hunk) => hunk.additionCount > 0);
       const firstLeft = file?.hunks.find((hunk) => hunk.deletionCount > 0);
       const first = firstRight?.additionStart ?? firstLeft?.deletionStart;
       if (!file || !noteActionsEnabled || first === undefined) return;
-      const noteRange: DiffNoteRange = range
-        ? noteRangeFromSelection(range)
-        : { side: firstRight ? 'RIGHT' : 'LEFT', startLine: first, endLine: first };
+      const selected = range && noteRangeFromSelection(range);
+      const noteRange: DiffNoteRange =
+        selected && (!opener || diffNoteExcerpt(file, selected) !== undefined)
+          ? selected
+          : { side: firstRight ? 'RIGHT' : 'LEFT', startLine: first, endLine: first };
       if (diffNoteExcerpt(file, noteRange) === undefined) {
         setNoteError('invalidRange');
         return;
@@ -130,15 +125,14 @@ export function useDiffNoteControls({
           current ?? {
             file,
             focusRange: !!opener || (!!range?.endSide && range.endSide !== range.side),
-            note: {
-              id: newDiffNoteId(),
-              path,
-              ...noteRange,
-              commitSha,
-              viewKind,
-              codeExcerpt: '',
-              body: '',
-            },
+            id: newDiffNoteId(),
+            path,
+            commitSha,
+            viewKind,
+            side: noteRange.side,
+            start: String(noteRange.startLine),
+            end: String(noteRange.endLine),
+            body: '',
           }
       );
       setNoteError(undefined);
@@ -148,7 +142,10 @@ export function useDiffNoteControls({
   const editNote = useCallback(
     (note: DiffNote, opener: HTMLElement) => {
       openerRef.current = opener;
-      changeDraft((current) => current ?? { note });
+      const { startLine, endLine, ...fields } = note;
+      changeDraft(
+        (current) => current ?? { ...fields, start: String(startLine), end: String(endLine) }
+      );
       setNoteError(undefined);
     },
     [changeDraft]
@@ -166,17 +163,11 @@ export function useDiffNoteControls({
     const opener = openerRef.current;
     (opener?.isConnected
       ? opener
-      : (foldButtonsRef.current.get(draft.note.path) ?? diffsRef.current)
+      : (foldButtonsRef.current.get(draft.path) ?? diffsRef.current)
     )?.focus({ preventScroll: true });
     changeDraft(() => undefined);
-    setSelection(undefined);
+    viewerRef.current?.clearSelectedLines();
   };
-  const onSelectedLinesChange = useCallback(
-    (value: CodeViewLineSelection | null) => {
-      setSelection(value ? { scope, value } : undefined);
-    },
-    [scope]
-  );
   const placed = useMemo(
     () => placeAnnotations(shownByPath, threads, notes, { commitSha, viewKind, diffStyle }),
     [shownByPath, threads, notes, commitSha, viewKind, diffStyle]
@@ -185,13 +176,15 @@ export function useDiffNoteControls({
   const noteHeader = useMemo(
     () => ({
       canAddNote,
-      selection: noteSelection,
       noteEditorOpen,
-      addNote,
+      addNote(path: string, opener: HTMLElement) {
+        const selection = viewerRef.current?.getSelectedLines();
+        startNote(path, selection?.id === path ? selection.range : null, opener);
+      },
       editNote,
       removeNote,
     }),
-    [canAddNote, noteSelection, noteEditorOpen, addNote, editNote, removeNote]
+    [canAddNote, noteEditorOpen, viewerRef, startNote, editNote, removeNote]
   );
   return {
     draft,
@@ -202,8 +195,7 @@ export function useDiffNoteControls({
     closeNoteEditor,
     noteHeader,
     canStartNote: !draft && noteActionsEnabled,
-    selection,
-    onSelectedLinesChange,
+    startNote,
     placed,
   };
 }

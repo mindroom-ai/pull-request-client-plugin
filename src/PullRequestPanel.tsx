@@ -455,7 +455,6 @@ function Files({
   notesRoomId,
   pullRequest,
   headSha,
-  hasLinkedThreads,
   commitCount,
   commit,
   onCommitChange,
@@ -463,7 +462,6 @@ function Files({
   notesRoomId: string | null;
   pullRequest: PullRequestRef;
   headSha: string;
-  hasLinkedThreads: boolean;
   /** How many commits the pull request has, which the list of them may fall short of. */
   commitCount: number;
   commit: string | undefined;
@@ -481,8 +479,7 @@ function Files({
       // The tab's own state, such as its open bar, folds and selector, is one pull request's.
       key={JSON.stringify([notesRoomId, pullRequestUrl(pullRequest)])}
       notesRoomId={notesRoomId}
-      headSha={query.data?.matchesHead ? headSha : ''}
-      hasLinkedThreads={hasLinkedThreads}
+      headSha={!query.isError && query.data?.matchesHead ? headSha : ''}
       pullRequest={pullRequest}
       files={query.data?.files}
       filesError={
@@ -508,7 +505,7 @@ type PanelProps = {
   roomId: string;
   request?: unknown;
   refreshTrigger?: number;
-  standalone?: { onBack?: () => void; linkedSessions: ReactNode; hasLinkedThreads?: boolean };
+  standalone?: { onBack?: () => void; linkedSessions: ReactNode };
 };
 
 export default function PullRequestPanel(props: PanelProps) {
@@ -841,9 +838,6 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
                     notesRoomId={inPage ? null : roomId}
                     pullRequest={ref}
                     headSha={pr.headSha}
-                    hasLinkedThreads={
-                      inPage ? !!standalone.hasLinkedThreads : linkedThreads.length > 0
-                    }
                     commitCount={pr.commitCount}
                     commit={selectedCommit}
                     onCommitChange={selectCommit}

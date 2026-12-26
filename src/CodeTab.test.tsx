@@ -62,6 +62,7 @@ vi.mock('@mindroom/client-sdk/ui', async (importOriginal) => {
 // for each path, with the status the tree was given.
 const view = vi.hoisted(() => ({
   scrollTo: vi.fn(),
+  selection: null as CodeViewLineSelection | null,
   props: undefined as Record<string, unknown> | undefined,
 }));
 
@@ -120,7 +121,13 @@ vi.mock('@pierre/diffs/react', async (importOriginal) => {
     CodeView: forwardRef<unknown, Props>(function CodeView(props, ref) {
       view.props = props;
       workerPool.manager = useContext(actual.WorkerPoolContext);
-      useImperativeHandle(ref, () => ({ scrollTo: view.scrollTo }));
+      useImperativeHandle(ref, () => ({
+        scrollTo: view.scrollTo,
+        getSelectedLines: () => view.selection,
+        clearSelectedLines: () => {
+          view.selection = null;
+        },
+      }));
       return (
         <div data-testid="diff-view">
           {props.renderCodeViewHeader?.()}
@@ -389,7 +396,6 @@ const commitRequests = () => fetchMock.mock.calls.filter(([url]) => url.includes
 
 type Options = {
   notesRoomId?: string | null;
-  hasLinkedThreads?: boolean;
   pullRequest?: PullRequestRef;
   headSha?: string;
   themeKind?: 'light' | 'dark';
@@ -405,7 +411,6 @@ type Options = {
 function Holder({
   pullRequest = REF,
   notesRoomId = '!workshop:example.org',
-  hasLinkedThreads,
   headSha = '',
   files,
   threads,
@@ -418,7 +423,6 @@ function Holder({
   return (
     <CodeTab
       notesRoomId={notesRoomId}
-      hasLinkedThreads={hasLinkedThreads}
       headSha={headSha}
       pullRequest={pullRequest}
       files={files ?? FILES}
@@ -524,6 +528,7 @@ beforeEach(() => {
   localStorage.clear();
   view.scrollTo.mockReset();
   view.props = undefined;
+  view.selection = null;
   workerPool.props = undefined;
   workerPool.manager = undefined;
   workerPool.created.length = 0;
@@ -3148,7 +3153,6 @@ describe('local diff notes', () => {
     localStorage.setItem(NOTES_KEY, JSON.stringify([seedlingNote]));
     const tab = await show({ notesRoomId: null, headSha: NOTE_HEAD, files: [source] });
     expect(tab.getByTestId(`header:${path}`)).toBeTruthy();
-    expect(tab.queryByText(/open this pull request in a linked session/)).toBeNull();
     expect(tab.queryByText(seedlingNote.body)).toBeNull();
     expect(tab.queryByRole('button', { name: `Add note for ${path}` })).toBeNull();
     expect(options()).toMatchObject({ enableLineSelection: false, enableGutterUtility: false });
@@ -3185,7 +3189,7 @@ describe('local diff notes', () => {
       NOTES_KEY,
       JSON.stringify([
         seedlingNote,
-        { ...seedlingNote, id: 'old-seedling-note', commitSha: 'b'.repeat(40) },
+        { ...seedlingNote, id: 'old-seedling-note', codeExcerpt: 'old code' },
       ])
     );
     const tab = await show({ headSha: NOTE_HEAD, files: [source] });
@@ -3250,21 +3254,22 @@ describe('local diff notes', () => {
       headSha: NOTE_HEAD,
       files: [{ ...source, patch: `${source.patch}\n@@ -20 +20 @@\n-old oak\n+new oak` }],
     });
-    const choose = view.props?.onSelectedLinesChange as (selection: CodeViewLineSelection) => void;
     const clickGutter = gutter();
     for (const [start, end] of [
       [6, 6],
       [5, 20],
     ] as const) {
       const range = { start, end, side: 'additions' as const };
-      await act(async () => choose({ id: path, range }));
-      expect(tab.queryByRole('button', { name: `Note selection in ${path}` })).toBeNull();
       await act(async () => clickGutter(range, { item: { id: path } }));
       expect(tab.queryByRole('form', { name: 'Add note' })).toBeNull();
+      view.selection = { id: path, range };
+      await click(tab.getByRole('button', { name: `Add note for ${path}` }));
+      expect((tab.getByRole('textbox', { name: 'Start line' }) as HTMLInputElement).value).toBe(
+        '4'
+      );
+      expect((tab.getByRole('textbox', { name: 'End line' }) as HTMLInputElement).value).toBe('4');
+      await click(tab.getByRole('button', { name: 'Cancel' }));
     }
-    await click(tab.getByRole('button', { name: `Add note for ${path}` }));
-    expect((tab.getByRole('textbox', { name: 'Start line' }) as HTMLInputElement).value).toBe('4');
-    await click(tab.getByRole('button', { name: 'Cancel' }));
   });
 
   it('waits for an open edit before adding the revised note to the composer', async () => {
@@ -3294,16 +3299,17 @@ describe('local diff notes', () => {
     }
   });
 
-  it('opens the same form from a selection chip or gutter, updates row versions on storage events, and restores header focus', async () => {
+  it('opens the same form from the header or gutter, updates row versions on storage events, and restores header focus', async () => {
     const tab = await show({ headSha: NOTE_HEAD, files: [source] });
-    const choose = view.props?.onSelectedLinesChange as (selection: CodeViewLineSelection) => void;
     const selection = { id: path, range: { start: 5, end: 4, side: 'additions' as const } };
-    await act(async () => choose(selection));
-    const chip = tab.getByRole('button', { name: `Note selection in ${path}` });
-    await click(chip);
+    view.selection = selection;
+    const header = tab.getByRole('button', { name: `Add note for ${path}` });
+    await click(header);
     expect((tab.getByRole('textbox', { name: 'Start line' }) as HTMLInputElement).value).toBe('4');
+    expect((tab.getByRole('textbox', { name: 'End line' }) as HTMLInputElement).value).toBe('5');
     await click(tab.getByRole('button', { name: 'Cancel' }));
-    expect(document.activeElement).toBe(tab.getByRole('button', { name: `Add note for ${path}` }));
+    expect(view.selection).toBeNull();
+    expect(document.activeElement).toBe(header);
     expect(options()).toMatchObject({ enableLineSelection: true, enableGutterUtility: true });
     const clickGutter = gutter();
     await act(async () => clickGutter(selection.range, { item: { id: path } }));

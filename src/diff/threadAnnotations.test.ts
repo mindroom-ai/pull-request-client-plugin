@@ -1,4 +1,4 @@
-import type { FileDiffMetadata } from '@pierre/diffs';
+import { parsePatchFiles, type FileDiffMetadata } from '@pierre/diffs';
 import { describe, expect, it } from 'vitest';
 import type { ReviewComment } from '../github';
 import type { ReviewThread } from '../reviewThreads';
@@ -86,6 +86,27 @@ describe('placeAnnotations', () => {
     'README.md'
   );
 
+  it('keeps a commit note off a different commit even when the code matches', () => {
+    const patch =
+      'diff --git a/fern.ts b/fern.ts\n--- a/fern.ts\n+++ b/fern.ts\n@@ -4 +4 @@\n-old\n+green\n';
+    const file = parsePatchFiles(patch)[0]!.files[0]!;
+    const note = {
+      id: 'fern-note',
+      path: 'fern.ts',
+      body: 'Keep it green.',
+      codeExcerpt: 'green',
+      side: 'RIGHT' as const,
+      startLine: 4,
+      endLine: 4,
+      commitSha: 'a'.repeat(40),
+      viewKind: 'commit' as const,
+    };
+    const place = (commitSha: string) =>
+      placeAnnotations(byPath(file), [], [note], { ...prView, viewKind: 'commit', commitSha });
+    expect(place(prView.commitSha).offDiffNotes).toEqual([note]);
+    expect(place(note.commitSha).annotations.get(note.path)?.[0]?.metadata.notes).toEqual([note]);
+  });
+
   it('puts a thread on a rendered line of its file, on its side', () => {
     const right = thread(1, { line: 11, side: 'RIGHT' });
     const left = thread(2, { line: 12, side: 'LEFT' });
@@ -171,7 +192,7 @@ describe('annotationsKey', () => {
   });
 });
 
-it('shares a row with a review thread only on the original view and exact code, and changes the row version on edit', () => {
+it('keeps a note with its review thread across heads when the code matches, and changes the row version on edit', () => {
   const file = {
     ...fileWithHunks([{ deletionStart: 8, deletionCount: 0, additionStart: 10, additionCount: 2 }]),
     additionLines: ['plant();\n', 'water();\n'],
@@ -198,7 +219,7 @@ it('shares a row with a review thread only on the original view and exact code, 
   const key = (placed: typeof original) => annotationsKey(placed.annotations.get(note.path)!);
   expect(key(place([file], prView, 'Edited.'))).not.toBe(key(original));
   expect(place([], prView).offDiffNotes).toEqual([note]);
-  expect(place([file], { ...prView, commitSha: 'f'.repeat(40) }).offDiffNotes).toEqual([note]);
+  expect(place([file], { ...prView, commitSha: 'f'.repeat(40) })).toEqual(original);
   expect(place([{ ...file, additionLines: ['plant();\n', 'prune();\n'] }]).offDiffNotes).toEqual([
     note,
   ]);

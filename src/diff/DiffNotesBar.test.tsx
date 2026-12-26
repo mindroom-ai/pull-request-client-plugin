@@ -64,7 +64,6 @@ async function show() {
         store={store}
         editing={false}
         editDisabled={false}
-        hasLinkedThreads
         onEdit={() => {}}
         onRemove={() => {}}
       />
@@ -80,7 +79,6 @@ it('explains the unavailable composer, displays original code and commit, and co
   const { view, add, copy, read } = await show();
   expect(add.disabled).toBe(true);
   expect(view.getByText(/requires an open, writable main thread composer/)).toBeTruthy();
-  expect(view.getByText(/linked threads control/)).toBeTruthy();
   expect(view.getByText(oldNote.commitSha)).toBeTruthy();
   expect(view.getByText(oldNote.codeExcerpt)).toBeTruthy();
   await copy();

@@ -5,6 +5,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { usePluginStorage, type PluginStorage } from '@mindroom/client-sdk/core';
 import type { PullRequestRef } from '../github';
 import { fnv1a32 } from './diffRendering';
+import { notifyStorage, subscribeStorage } from './storageNotifications';
 
 export type ViewedState = 'unviewed' | 'viewed' | 'changed';
 
@@ -19,18 +20,6 @@ export type ViewedFiles = {
 };
 
 const viewedKey = (ref: PullRequestRef) => `viewed:${ref.owner}/${ref.repo}#${ref.number}`;
-
-// Every Code tab reads the marks from storage; this set tells all of them when one changes them.
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  // Another tab of the same account marks files too.
-  window.addEventListener('storage', listener);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener('storage', listener);
-  };
-};
 
 /** The stored marks, path to patch hash; a value of another shape counts as none. */
 function parseMarks(raw: string | null): Map<string, number> {
@@ -51,14 +40,14 @@ function parseMarks(raw: string | null): Map<string, number> {
 function writeMarks(storage: PluginStorage, key: string, marks: Map<string, number>) {
   if (marks.size === 0) storage.removeItem(key);
   else storage.setItem(key, JSON.stringify(Object.fromEntries(marks)));
-  listeners.forEach((listener) => listener());
+  notifyStorage();
 }
 
 /** The viewed marks of the files of one pull request, in the plugin's storage. */
 export function useViewedFiles(ref: PullRequestRef): ViewedFiles {
   const storage = usePluginStorage('pull-requests');
   const key = viewedKey(ref);
-  const raw = useSyncExternalStore(subscribe, () => storage.getItem(key));
+  const raw = useSyncExternalStore(subscribeStorage, () => storage.getItem(key));
   return useMemo(() => {
     const marks = parseMarks(raw);
     const stateOf = (path: string, patch: string): ViewedState => {
