@@ -20,7 +20,6 @@ import {
   fetchHeadBranch,
   fetchPullRequest,
   fetchPullRequestFiles,
-  isCommitSha,
   fetchReviewComments,
   fetchRepository,
   fetchReviews,
@@ -441,31 +440,14 @@ export function usePullRequestFiles(
   enabled: boolean
 ) {
   const access = useGitHubAccess();
-  const summaryKey = keyOf(ref, access.key);
   return useQuery({
-    queryKey: [...summaryKey, 'files', headSha] as const,
-    queryFn: async ({ client, signal }) => {
-      const pull = ref as PullRequestRef;
-      const auth = access.authFor(access.key);
-      const verify = isCommitSha(headSha);
-      const files = await fetchPullRequestFiles(pull, auth, signal, verify ? 'force' : false);
-      if (verify) {
-        // The PR files endpoint is not SHA-addressed. Do not cache a response against an older
-        // summary if a push happened before or during the file read.
-        const fresh = await fetchPullRequest(pull, auth, signal, { reload: 'force' });
-        signal.throwIfAborted();
-        if (fresh.headSha !== headSha) {
-          void client.invalidateQueries({ queryKey: summaryKey, exact: true });
-          throw new GitHubError('failed', 409);
-        }
-      }
-      return files;
-    },
+    queryKey: [...keyOf(ref, access.key), 'files', headSha] as const,
+    queryFn: ({ signal }) =>
+      fetchPullRequestFiles(ref as PullRequestRef, access.authFor(access.key), signal, headSha),
     enabled: enabled && ref !== undefined && !access.pending,
     staleTime: STALE_TIME,
     gcTime: FILES_GC_TIME,
-    retry: (count, error) =>
-      !(error instanceof GitHubError && error.status === 409) && retry(count, error),
+    retry,
   });
 }
 

@@ -424,6 +424,7 @@ export default function PullRequestsPage({ params }: PluginPageProps) {
             refreshTrigger={refreshTrigger}
             standalone={{
               onBack: mobile ? backToList : undefined,
+              hasLinkedThreads: !!selected?.sessions.length,
               linkedSessions: (
                 <LinkedSessions pullRequest={prRef} sessions={selected?.sessions ?? []} />
               ),

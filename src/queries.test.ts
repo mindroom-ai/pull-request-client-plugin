@@ -200,48 +200,85 @@ describe('pullRequestQuery reload and merged monotonicity', () => {
   });
 });
 
-it('keys every PR file response by its verified head and never publishes previous or raced hunks', async () => {
+it('keeps readable files unverified if an anonymous cached page cannot be revalidated', async () => {
   client = new QueryClient();
-  const heads = ['a', 'b', 'c'].map((char) => char.repeat(40));
-  let upstreamHead = heads[0];
-  let release: (() => void) | undefined;
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string, init?: RequestInit) => {
-      expect(init?.cache).toBe('reload');
-      if (!url.includes('/files?')) return Response.json({ head: { sha: upstreamHead } });
-      const got = upstreamHead;
-      if (got === heads[1])
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
-      return Response.json([{ filename: 'plant.ts', patch: `@@ -1 +1 @@\n-old\n+${got}` }]);
-    })
-  );
-  function Probe({ head }: { head: string }) {
+  const old = 'a'.repeat(40);
+  const head = 'b'.repeat(40);
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.cache === 'no-cache') return new Response(null, { status: 503 });
+    const page = new URL(url).searchParams.get('page');
+    const files = Array.from({ length: page === '1' ? 100 : 1 }, (_, i) => ({
+      filename: `plant-${page}-${i}.ts`,
+      contents_url: `https://api.github.com/repos/o/r/contents/plant?ref=${page === '1' ? head : old}`,
+      patch: '@@ -1 +1 @@\n-old\n+plant',
+    }));
+    return Response.json(files);
+  });
+  vi.stubGlobal('fetch', request);
+  function Probe() {
     const query = usePullRequestFiles(REF, head, true);
-    return createElement('div', null, query.data?.[0]?.patch ?? query.status);
+    const batch = query.data;
+    return createElement(
+      'div',
+      null,
+      batch ? `${batch.files.length} files, verified: ${batch.matchesHead}` : query.status
+    );
   }
-  const jsx = (head: string) =>
-    createElement(QueryClientProvider, { client }, createElement(Probe, { head }));
-  const view = await renderPluginComponent(jsx(heads[0]), { id: 'pull-requests', plugin });
-  await vi.waitFor(() => expect(view.container.textContent).toContain(heads[0]));
-  upstreamHead = heads[1];
-  view.rerender(jsx(heads[1]));
-  expect(view.container.textContent).toBe('pending');
-  await vi.waitFor(() => expect(release).toBeTypeOf('function'));
-  upstreamHead = heads[2];
-  release?.();
-  await vi.waitFor(() => expect(view.container.textContent).toBe('error'));
-  view.rerender(jsx(heads[2]));
-  expect(view.container.textContent).toBe('pending');
-  await vi.waitFor(() => expect(view.container.textContent).toContain(heads[2]));
-  view.rerender(jsx(heads[0]));
-  expect(view.container.textContent).toContain(heads[0]);
+  const view = await renderPluginComponent(
+    createElement(QueryClientProvider, { client }, createElement(Probe)),
+    { id: 'pull-requests', plugin }
+  );
+  expect(await view.findByText('101 files, verified: false')).toBeTruthy();
   expect(
-    client
-      .getQueriesData({ queryKey: PULL })
-      .filter(([key, result]) => key.includes('files') && result)
-  ).toHaveLength(2);
-  view.unmount();
+    request.mock.calls.map(([url, init]) => [new URL(url).searchParams.get('page'), init?.cache])
+  ).toEqual([
+    ['1', 'default'],
+    ['2', 'default'],
+    ['2', 'no-cache'],
+  ]);
 });
+
+it.each([false, true])(
+  'reuses the normal files cache with no extra head read when the file identifies its head (signed in: %s)',
+  async (signedIn) => {
+    client = new QueryClient();
+    if (signedIn)
+      localStorage.setItem(
+        'mindroom.plugin:%40plugin-tester%3Aexample.org/pull-requests/githubToken',
+        'test-github-token'
+      );
+    const head = 'a'.repeat(40);
+    const request = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (!url.includes('/files?')) return new Response(null, { status: 503 });
+      return Response.json([
+        {
+          filename: 'plant.ts',
+          contents_url: `https://api.github.com/repos/o/r/contents/plant.ts?ref=${head}`,
+          patch: '@@ -1 +1 @@\n-old\n+plant',
+        },
+      ]);
+    });
+    vi.stubGlobal('fetch', request);
+    function Probe() {
+      const query = usePullRequestFiles(REF, head, true);
+      return createElement(
+        'div',
+        null,
+        query.data?.matchesHead ? query.data.files[0]?.path : query.status
+      );
+    }
+    const view = await renderPluginComponent(
+      createElement(QueryClientProvider, { client }, createElement(Probe)),
+      { id: 'pull-requests', plugin }
+    );
+    await vi.waitFor(() =>
+      expect(request.mock.calls).toEqual([
+        [
+          expect.stringContaining('/files?'),
+          expect.objectContaining({ cache: signedIn ? 'no-cache' : 'default' }),
+        ],
+      ])
+    );
+    expect(await view.findByText('plant.ts')).toBeTruthy();
+  }
+);

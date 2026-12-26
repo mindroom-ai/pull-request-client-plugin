@@ -389,6 +389,7 @@ const commitRequests = () => fetchMock.mock.calls.filter(([url]) => url.includes
 
 type Options = {
   notesRoomId?: string | null;
+  hasLinkedThreads?: boolean;
   pullRequest?: PullRequestRef;
   headSha?: string;
   themeKind?: 'light' | 'dark';
@@ -404,6 +405,7 @@ type Options = {
 function Holder({
   pullRequest = REF,
   notesRoomId = '!workshop:example.org',
+  hasLinkedThreads,
   headSha = '',
   files,
   threads,
@@ -416,6 +418,7 @@ function Holder({
   return (
     <CodeTab
       notesRoomId={notesRoomId}
+      hasLinkedThreads={hasLinkedThreads}
       headSha={headSha}
       pullRequest={pullRequest}
       files={files ?? FILES}
@@ -3145,14 +3148,53 @@ describe('local diff notes', () => {
     localStorage.setItem(NOTES_KEY, JSON.stringify([seedlingNote]));
     const tab = await show({ notesRoomId: null, headSha: NOTE_HEAD, files: [source] });
     expect(tab.getByTestId(`header:${path}`)).toBeTruthy();
-    expect(
-      tab.getByText('To use local diff notes, open this pull request in a linked session.')
-    ).toBeTruthy();
+    expect(tab.queryByText(/open this pull request in a linked session/)).toBeNull();
     expect(tab.queryByText(seedlingNote.body)).toBeNull();
     expect(tab.queryByRole('button', { name: `Add note for ${path}` })).toBeNull();
     expect(options()).toMatchObject({ enableLineSelection: false, enableGutterUtility: false });
     expect(options().onGutterUtilityClick).toBeUndefined();
     expect(parseDiffNotes(localStorage.getItem(NOTES_KEY))).toEqual([seedlingNote]);
+  });
+
+  it('restores the open draft when the Code tab unmounts and another pull request opens', async () => {
+    const first = await show({ headSha: NOTE_HEAD, files: [source] });
+    await click(first.getByRole('button', { name: `Add note for ${path}` }));
+    await fill(first.getByRole('textbox', { name: /^Note$/ }), 'Wait for the seedlings.');
+    await fill(first.getByRole('textbox', { name: 'End line' }), '5');
+    first.unmount();
+
+    const other = await show({
+      pullRequest: { ...REF, number: REF.number + 1 },
+      headSha: NOTE_HEAD,
+    });
+    expect(other.queryByRole('textbox', { name: /^Note$/ })).toBeNull();
+    other.unmount();
+
+    const reopened = await show({ headSha: NOTE_HEAD, files: [source] });
+    const body = reopened.getByRole('textbox', { name: /^Note$/ }) as HTMLTextAreaElement;
+    expect(body.value).toBe('Wait for the seedlings.');
+    expect((reopened.getByRole('textbox', { name: 'End line' }) as HTMLInputElement).value).toBe(
+      '5'
+    );
+    expect(parseDiffNotes(localStorage.getItem(NOTES_KEY))).toEqual([]);
+    await click(reopened.getByRole('button', { name: 'Cancel' }));
+  });
+
+  it('disables Edit for both inline and off-diff notes while a new editor is open', async () => {
+    localStorage.setItem(
+      NOTES_KEY,
+      JSON.stringify([
+        seedlingNote,
+        { ...seedlingNote, id: 'old-seedling-note', commitSha: 'b'.repeat(40) },
+      ])
+    );
+    const tab = await show({ headSha: NOTE_HEAD, files: [source] });
+    const edits = tab.getAllByRole('button', { name: 'Edit note' }) as HTMLButtonElement[];
+    expect(edits).toHaveLength(2);
+    await click(tab.getByRole('button', { name: `Add note for ${path}` }));
+    expect(edits.map((button) => button.disabled)).toEqual([true, true]);
+    await click(tab.getByRole('button', { name: 'Cancel' }));
+    expect(edits.map((button) => button.disabled)).toEqual([false, false]);
   });
 
   it('opens from the header, retains draft text when its diff goes away, and keeps the original quote after a push and reload', async () => {
@@ -3222,6 +3264,7 @@ describe('local diff notes', () => {
     }
     await click(tab.getByRole('button', { name: `Add note for ${path}` }));
     expect((tab.getByRole('textbox', { name: 'Start line' }) as HTMLInputElement).value).toBe('4');
+    await click(tab.getByRole('button', { name: 'Cancel' }));
   });
 
   it('waits for open note edits before handing off and prevents editing during handoff', async () => {

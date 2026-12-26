@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { usePluginTranslation } from '@mindroom/client-sdk/core';
 import { Button, NativeSelect, TextAreaField, TextField } from '@mindroom/client-sdk/ui';
 import type { FileDiffMetadata } from '@pierre/diffs';
@@ -15,7 +15,12 @@ export type DiffNoteEditorState = {
   file?: FileDiffMetadata;
   before?: DiffNote;
   focusRange?: boolean;
-  opener?: HTMLElement;
+  body?: string;
+  side?: DiffNoteRange['side'];
+  start?: string;
+  end?: string;
+  error?: 'invalidRange' | 'changed' | 'storageError';
+  saving?: boolean;
 };
 
 export type NoteActions = {
@@ -74,20 +79,24 @@ export function DiffNoteAnnotation({
 /** The editor is in the Code tab's light DOM, outside Pierre's virtualized rows and portals. */
 export function DiffNoteEditor({
   draft,
+  onChange,
   onSave,
   onClose,
 }: {
   draft: DiffNoteEditorState;
+  onChange: (fields: Partial<DiffNoteEditorState>) => void;
   onSave: (note: DiffNote, before?: DiffNote) => Promise<WriteResult>;
   onClose: () => void;
 }) {
   const t = usePluginTranslation('pull-requests');
-  const [body, setBody] = useState(draft.note.body);
-  const [side, setSide] = useState<DiffNoteRange['side']>(draft.note.side);
-  const [start, setStart] = useState(String(draft.note.startLine));
-  const [end, setEnd] = useState(String(draft.note.endLine));
-  const [error, setError] = useState<string>();
-  const [saving, setSaving] = useState(false);
+  const {
+    body = draft.note.body,
+    side = draft.note.side,
+    start = String(draft.note.startLine),
+    end = String(draft.note.endLine),
+    error,
+    saving,
+  } = draft;
   const startRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -100,6 +109,7 @@ export function DiffNoteEditor({
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || saving) return;
         event.stopPropagation();
+        if (event.nativeEvent.isComposing) return;
         event.preventDefault();
         onClose();
       }}
@@ -111,20 +121,17 @@ export function DiffNoteEditor({
           ? diffNoteExcerpt(draft.file, range)
           : draft.note.codeExcerpt;
         if (codeExcerpt === undefined) {
-          setError(t('notes.invalidRange'));
+          onChange({ error: 'invalidRange' });
           startRef.current?.focus();
           return;
         }
-        setSaving(true);
+        onChange({ saving: true });
         const result = await onSave(
           { ...draft.note, ...range, codeExcerpt, body: body.trim() },
           draft.before
         );
         if (result === 'saved') onClose();
-        else {
-          setSaving(false);
-          setError(t(result === 'changed' ? 'notes.changed' : 'notes.storageError'));
-        }
+        else onChange({ saving: false, error: result });
       }}
     >
       <p className="mrpr-note-location" dir="auto">
@@ -136,7 +143,9 @@ export function DiffNoteEditor({
             label={t('notes.side')}
             disabled={saving}
             value={side}
-            onChange={(event) => setSide(event.currentTarget.value === 'LEFT' ? 'LEFT' : 'RIGHT')}
+            onChange={(event) =>
+              onChange({ side: event.currentTarget.value === 'LEFT' ? 'LEFT' : 'RIGHT' })
+            }
           >
             <option value="RIGHT">{t('notes.right')}</option>
             <option value="LEFT">{t('notes.left')}</option>
@@ -148,7 +157,7 @@ export function DiffNoteEditor({
             inputMode="numeric"
             disabled={saving}
             value={start}
-            onChange={(event) => setStart(event.currentTarget.value)}
+            onChange={(event) => onChange({ start: event.currentTarget.value })}
           />
           <TextField
             size="sm"
@@ -156,7 +165,7 @@ export function DiffNoteEditor({
             inputMode="numeric"
             disabled={saving}
             value={end}
-            onChange={(event) => setEnd(event.currentTarget.value)}
+            onChange={(event) => onChange({ end: event.currentTarget.value })}
           />
         </div>
       )}
@@ -165,7 +174,7 @@ export function DiffNoteEditor({
         label={t('notes.body')}
         readOnly={saving}
         value={body}
-        onChange={(event) => setBody(event.currentTarget.value)}
+        onChange={(event) => onChange({ body: event.currentTarget.value })}
         rows={2}
       />
       <div className="mrpr-note-actions">
@@ -178,7 +187,7 @@ export function DiffNoteEditor({
       </div>
       {error && (
         <p className="mrpr-status" role="alert">
-          {error}
+          {t(`notes.${error}`)}
         </p>
       )}
     </form>

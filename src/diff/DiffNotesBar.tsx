@@ -10,6 +10,7 @@ export function DiffNotesBar({
   offDiff,
   store,
   editing,
+  editDisabled,
   pending,
   onPendingChange,
   hasLinkedThreads,
@@ -20,6 +21,7 @@ export function DiffNotesBar({
   offDiff: readonly StoredDiffNote[];
   store: ReturnType<typeof createDiffNoteStore>;
   editing: boolean;
+  editDisabled: boolean;
   pending: boolean;
   onPendingChange: (pending: boolean) => void;
   hasLinkedThreads?: boolean;
@@ -34,7 +36,8 @@ export function DiffNotesBar({
   const [open, setOpen] = useState(true);
   const busy = useRef(false);
   const [status, setStatus] = useState('');
-  const [manualCopy, setManualCopy] = useState(false);
+  const [feedback, setFeedback] = useState<{ notes: typeof notes; manualText?: string }>();
+  const copied = feedback?.notes === notes ? feedback : undefined;
   const ready = notes.filter((note) => !note.handingOff);
   const unavailable = !append
     ? (phone && panel?.isOpen) || frame?.layout === 'filled'
@@ -61,10 +64,10 @@ export function DiffNotesBar({
             busy.current = true;
             onPendingChange(true);
             setStatus('');
+            setFeedback(undefined);
             const result = await store.handoff(ready, append);
             busy.current = false;
             onPendingChange(false);
-            if (result === 'added' || result === 'cleanupError') setManualCopy(false);
             // Normally the SDK cannot append with a covering panel. Only close after acceptance.
             if (result !== 'added') setStatus(t(`notes.${result}`));
             else if (phone) panel?.close();
@@ -77,14 +80,13 @@ export function DiffNotesBar({
           size="sm"
           disabled={pending}
           onClick={async () => {
+            setStatus('');
             const text = formatDiffNotes(notes);
             try {
               await navigator.clipboard.writeText(text);
-              setStatus(t('notes.copied'));
-              setManualCopy(false);
+              setFeedback({ notes });
             } catch {
-              setStatus(t('notes.manualCopy'));
-              setManualCopy(true);
+              setFeedback({ notes, manualText: text });
             }
           }}
         >
@@ -93,20 +95,20 @@ export function DiffNotesBar({
       </div>
       {reason && (
         <p id={reasonId} className="mrpr-status">
-          {t(reason)} {unavailable && hasLinkedThreads && t('notes.linkedHint')}
+          {t(reason)} {!append && hasLinkedThreads && t('notes.linkedHint')}
         </p>
       )}
-      {status && (
+      {(status || copied) && (
         <p role="status" className="mrpr-status">
-          {status}
+          {status || t(copied?.manualText === undefined ? 'notes.copied' : 'notes.manualCopy')}
         </p>
       )}
-      {manualCopy && (
+      {copied?.manualText !== undefined && (
         <TextAreaField
           label={t('notes.copy')}
           readOnly
           rows={3}
-          value={formatDiffNotes(notes)}
+          value={copied.manualText}
           onFocus={(event) => event.currentTarget.select()}
         />
       )}
@@ -127,7 +129,7 @@ export function DiffNotesBar({
                 key={note.id}
                 note={note}
                 offDiff
-                editDisabled={pending}
+                editDisabled={editDisabled}
                 onEdit={onEdit}
                 onRemove={onRemove}
               />

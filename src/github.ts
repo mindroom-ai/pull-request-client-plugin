@@ -278,7 +278,7 @@ async function readGitHub(
   signal: AbortSignal | undefined,
   accept: string,
   maxBytes?: number,
-  reload: boolean | 'force' = false
+  reload: boolean | 'validate' = false
 ): Promise<GitHubResponse> {
   const withToken = Boolean(token);
   const { budget, who } = budgetOf(token);
@@ -291,10 +291,10 @@ async function readGitHub(
   try {
     // GitHub allows a minute of caching, so a read just after a write could show the state from
     // before it. With a token the browser revalidates by ETag (`no-cache`), or skips cached ETags
-    // (`reload`) after a write or manual refresh. Without one a 304 still counts, so the cache serves
-    // unless a read must verify which head owns a diff.
+    // (`reload`) after a write or manual refresh. Anonymous 304s still cost a request, so serve
+    // cached data unless a cached files page has a different head.
     const cache: RequestCache =
-      reload === 'force' || (token && reload) ? 'reload' : token ? 'no-cache' : 'default';
+      token && reload === true ? 'reload' : token || reload === 'validate' ? 'no-cache' : 'default';
     response = await githubFetch(token, path, { method: 'GET', accept, signal, cache, maxBytes });
   } catch (error) {
     // An aborted request is the caller's own doing, not a failure of GitHub.
@@ -321,7 +321,7 @@ async function getJson(
   token: GitHubAuth | undefined,
   signal: AbortSignal | undefined,
   accept: string = JSON_MEDIA,
-  reload: boolean | 'force' = false
+  reload: boolean | 'validate' = false
 ): Promise<unknown> {
   const response = await readGitHub(path, token, signal, accept, undefined, reload);
   try {
@@ -493,7 +493,7 @@ export async function fetchPullRequest(
   ref: PullRequestRef,
   token: GitHubAuth | undefined,
   signal?: AbortSignal,
-  options?: { reload?: boolean | 'force' }
+  options?: { reload?: boolean }
 ): Promise<PullRequest> {
   const raw = record(
     await getJson(
@@ -576,23 +576,41 @@ export async function fetchPullRequestFiles(
   ref: PullRequestRef,
   token: GitHubAuth | undefined,
   signal?: AbortSignal,
-  reload: boolean | 'force' = false
-): Promise<PullRequestFile[]> {
+  head = ''
+): Promise<{ files: PullRequestFile[]; matchesHead: boolean }> {
   const url = `${pullRequestUrl(ref)}/files`;
   const files: PullRequestFile[] = [];
+  let matchesHead = isCommitSha(head);
+  // The file's `sha` identifies its blob. Its Contents URL identifies the PR head the patch
+  // came from, even if different pages come from different browser cache entries.
+  const headOf = (file: unknown) =>
+    new URLSearchParams(text(record(file)?.contents_url).split('?')[1]).get('ref');
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const raw = await getJson(
-      `/repos/${ref.owner}/${ref.repo}/pulls/${ref.number}/files?per_page=${PAGE_SIZE}&page=${page}`,
-      token,
-      signal,
-      JSON_MEDIA,
-      reload
-    );
+    const path = `/repos/${ref.owner}/${ref.repo}/pulls/${ref.number}/files?per_page=${PAGE_SIZE}&page=${page}`;
+    let raw = await getJson(path, token, signal);
     if (!Array.isArray(raw)) throw new GitHubError('failed', 200);
-    files.push(...mapFiles(raw, url));
-    if (raw.length < PAGE_SIZE) break;
+    let entries = raw as unknown[];
+    if (
+      !token &&
+      isCommitSha(head) &&
+      entries.some((file) => {
+        const got = headOf(file);
+        return isCommitSha(got) && got !== head;
+      })
+    ) {
+      // Only pay to revalidate a page that could have come from the previous head's HTTP cache.
+      try {
+        raw = await getJson(path, token, signal, JSON_MEDIA, 'validate');
+        if (Array.isArray(raw)) entries = raw;
+      } catch {
+        signal?.throwIfAborted();
+      }
+    }
+    matchesHead &&= entries.every((file) => headOf(file) === head);
+    files.push(...mapFiles(entries, url));
+    if (entries.length < PAGE_SIZE) break;
   }
-  return files;
+  return { files, matchesHead };
 }
 
 /**

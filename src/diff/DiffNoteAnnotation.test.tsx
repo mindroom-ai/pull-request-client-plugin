@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { parsePatchFiles } from '@pierre/diffs';
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
+import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import plugin from '../index';
 import { act } from '../testing/act';
@@ -24,6 +25,17 @@ const draft: DiffNoteEditorState = {
   },
 };
 
+function Editor(props: Pick<React.ComponentProps<typeof DiffNoteEditor>, 'onSave' | 'onClose'>) {
+  const [current, setCurrent] = useState(draft);
+  return (
+    <DiffNoteEditor
+      {...props}
+      draft={current}
+      onChange={(fields) => setCurrent((before) => ({ ...before, ...fields }))}
+    />
+  );
+}
+
 const valueOf = (element: HTMLElement, value: string) =>
   act(async () => {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value')?.set?.call(
@@ -41,10 +53,10 @@ it('focuses the editable range, validates it on the chosen side, and keeps text 
     .mockResolvedValueOnce('storageError')
     .mockResolvedValueOnce('saved');
   const close = vi.fn();
-  const view = await renderPluginComponent(
-    <DiffNoteEditor draft={draft} onSave={save} onClose={close} />,
-    { id: 'pull-requests', plugin }
-  );
+  const view = await renderPluginComponent(<Editor onSave={save} onClose={close} />, {
+    id: 'pull-requests',
+    plugin,
+  });
   const start = view.getByRole('textbox', { name: 'Start line' });
   const end = view.getByRole('textbox', { name: 'End line' });
   const textarea = view.getByRole('textbox', { name: /^Note$/ }) as HTMLTextAreaElement;
@@ -74,5 +86,24 @@ it('focuses the editable range, validates it on the chosen side, and keeps text 
     undefined
   );
   await act(async () => submit.click());
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it('leaves Escape to the IME while composing, but closes the editor on a regular Escape', async () => {
+  const close = vi.fn();
+  const view = await renderPluginComponent(
+    <Editor onSave={async () => 'saved'} onClose={close} />,
+    { id: 'pull-requests', plugin }
+  );
+  const body = view.getByRole('textbox', { name: /^Note$/ });
+  const escape = (isComposing: boolean) =>
+    act(async () => {
+      body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', isComposing, bubbles: true })
+      );
+    });
+  await escape(true);
+  expect(close).not.toHaveBeenCalled();
+  await escape(false);
   expect(close).toHaveBeenCalledOnce();
 });

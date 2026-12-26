@@ -47,7 +47,8 @@ Notes stay in this browser for the signed-in account, room, and pull request unt
 If you switch commits, hide a file, or a new push changes the diff, the notes that no longer apply appear above the diff with their original commit and code.
 
 Use **Add notes to composer** to append one formatted batch to the open thread’s draft, then review and send it yourself.
-If you cannot add to the composer (for example, when the panel covers it on a phone), use **Copy notes** and paste them into the thread.
+If you cannot add to the composer, use **Copy notes** and paste them into the thread.
+On phones, reopen the pull request from the thread to return to your local notes after pasting.
 Copying does not remove local notes.
 This feature never posts GitHub review comments.
 

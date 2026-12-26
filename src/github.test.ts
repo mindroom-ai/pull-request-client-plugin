@@ -232,7 +232,7 @@ describe('fetchPullRequestFiles', () => {
     vi.stubGlobal('fetch', fetchMock);
     const files = await fetchPullRequestFiles(ref, undefined);
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(files).toHaveLength(203);
+    expect(files.files).toHaveLength(203);
     expect(String(fetchMock.mock.calls[0]![0])).toContain('/pulls/1/files?per_page=100&page=1');
   });
 
@@ -252,7 +252,7 @@ describe('fetchPullRequestFiles', () => {
         ])
       )
     );
-    expect(await fetchPullRequestFiles(ref, undefined)).toEqual([
+    expect((await fetchPullRequestFiles(ref, undefined)).files).toEqual([
       {
         path: 'n.ts',
         previousPath: 'o.ts',

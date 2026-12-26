@@ -73,7 +73,10 @@ export function ChangeBreakdownStat({
       doc.removeEventListener('keydown', onKeyDown);
     };
   }, [isOpen]);
-  const rows = useMemo(() => (query.data ? changeBreakdown(query.data) : undefined), [query.data]);
+  const rows = useMemo(
+    () => (query.data ? changeBreakdown(query.data.files) : undefined),
+    [query.data]
+  );
   if (additions === 0 && deletions === 0) return null;
   const open = (element: HTMLElement) => {
     setRequested(true);

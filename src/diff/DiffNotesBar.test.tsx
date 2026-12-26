@@ -43,6 +43,7 @@ afterEach(() => {
 
 async function show() {
   let raw = JSON.stringify([oldNote]);
+  let replace: (note: DiffNote) => void;
   const read = () => parseDiffNotes(raw);
   function Holder() {
     const [notes, setNotes] = useState(read);
@@ -61,12 +62,16 @@ async function show() {
       },
       'orchard'
     );
+    replace = (note) => {
+      store.save(note, oldNote);
+    };
     return (
       <DiffNotesBar
         notes={notes}
         offDiff={notes}
         store={store}
         editing={false}
+        editDisabled={pending}
         pending={pending}
         onPendingChange={setPending}
         hasLinkedThreads
@@ -78,7 +83,7 @@ async function show() {
   const view = await renderPluginComponent(<Holder />, { id: 'pull-requests', plugin });
   const add = view.getByRole('button', { name: 'Add 1 note to composer' }) as HTMLButtonElement;
   const copy = () => act(async () => view.getByRole('button', { name: 'Copy notes' }).click());
-  return { view, add, copy, read };
+  return { view, add, copy, read, replace: (note: DiffNote) => act(async () => replace(note)) };
 }
 
 it('explains the unavailable composer, displays original code and commit, and copies without clearing', async () => {
@@ -110,3 +115,22 @@ it('does not clear a refused batch, still copies it, and clears it only after a 
   expect(read()).toEqual([]);
   expect(view.queryByRole('region', { name: 'Local diff notes' })).toBeNull();
 });
+
+it.each([false, true])(
+  'clears copy feedback when the copied batch changes (clipboard failure: %s)',
+  async (fails) => {
+    if (fails) clipboard.writeText.mockRejectedValueOnce(new Error('No clipboard'));
+    const { view, copy, replace } = await show();
+    await copy();
+    expect(view.getByRole('status').textContent).toContain(
+      fails ? 'clipboard is unavailable' : 'Notes copied'
+    );
+    if (fails)
+      expect((view.getByRole('textbox', { name: 'Copy notes' }) as HTMLTextAreaElement).value).toBe(
+        batch
+      );
+    await replace({ ...oldNote, body: 'Water only after checking the soil.' });
+    expect(view.queryByRole('status')).toBeNull();
+    expect(view.queryByRole('textbox', { name: 'Copy notes' })).toBeNull();
+  }
+);
