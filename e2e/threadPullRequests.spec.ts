@@ -1939,6 +1939,29 @@ test('message PR cards open linked threads by mouse and touch', async ({
           await expect(tap.getByText(text, { exact: true })).toBeInViewport();
         }
         await shot(phone, 'phone-link-card');
+
+        const prPanel = panel(phone);
+        const title = prPanel.locator('.mrpr-panel-title');
+        await tap.getByRole('menuitem', { name: 'Open in side panel' }).tap();
+        await expect(title).toHaveText(pull.title);
+        await prPanel.getByRole('button', { name: target, exact: true }).tap();
+        await expect(banner(phone)).toContainText('Platform');
+        await expect(prPanel).not.toBeVisible();
+
+        const items = await openPrMenu(phone);
+        await items.getByText(pull.title, { exact: true }).tap();
+        await expect(title).toHaveText(pull.title);
+        const linked = phone.url();
+        await prPanel.getByRole('button', { name: THREADS.sessions.topic, exact: true }).tap();
+        await expect(
+          phone.getByText(THREADS.sessions.replies[2][1], { exact: true })
+        ).toBeVisible();
+        await expect(prPanel).not.toBeVisible();
+
+        await phone.goBack();
+        await expect(phone).toHaveURL(linked);
+        await expect(title).toBeVisible();
+        await expect(title).toHaveText(pull.title);
       } else {
         await expect(tap.getByLabel('GitHub token')).toBeVisible();
         await expect(tapThread).toBeVisible();
