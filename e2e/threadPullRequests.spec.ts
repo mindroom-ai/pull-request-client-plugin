@@ -1255,12 +1255,20 @@ const ZOOM_FILE = {
     "@@ -1,2 +1,3 @@\n import { Redis } from 'ioredis';\n-export const store = new Map();\n+export const store = new Redis();\n+export const ttl = 3600;",
 };
 
-/** The font size of `locator`'s element, in px. */
-const fontSize = (locator: Locator) =>
-  locator.evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
-/** The line height of `locator`'s element, in px. */
-const lineHeight = (locator: Locator) =>
-  locator.evaluate((element) => parseFloat(getComputedStyle(element).lineHeight));
+/** A size in the style of `locator`'s element, in px. A redraw can detach the element it found, whose style reads empty. */
+const styleSize = async (locator: Locator, name: 'fontSize' | 'lineHeight') => {
+  let size = NaN;
+  await expect(async () => {
+    size = await locator.evaluate(
+      (element, key) => parseFloat(getComputedStyle(element)[key]),
+      name
+    );
+    expect(size).not.toBeNaN();
+  }).toPass({ timeout: 30_000 });
+  return size;
+};
+const fontSize = (locator: Locator) => styleSize(locator, 'fontSize');
+const lineHeight = (locator: Locator) => styleSize(locator, 'lineHeight');
 /** The height of `locator`'s element, in px to a hundredth. */
 const height = (locator: Locator) =>
   locator.evaluate((element) => Math.round(element.getBoundingClientRect().height * 100) / 100);
