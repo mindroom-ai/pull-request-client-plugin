@@ -571,7 +571,7 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
   });
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>(
-    () => lastTabs.get(queryClient)?.get(pullRequestKey) ?? 'summary'
+    () => (inPage ? undefined : lastTabs.get(queryClient)?.get(pullRequestKey)) ?? 'summary'
   );
   // The Timeline tab's order, kept here so switching tabs preserves it.
   const [order, setOrder] = useState<Order>('newest');
@@ -695,11 +695,11 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
       />
     ) : null;
   useEffect(() => {
-    if (!loaded || !panelVisible) return;
+    if (inPage || !loaded || !panelVisible) return;
     const tabs = lastTabs.get(queryClient) ?? new Map<string, Tab>();
     tabs.set(pullRequestKey, tab);
     lastTabs.set(queryClient, tabs);
-  }, [loaded, panelVisible, pullRequestKey, queryClient, tab]);
+  }, [inPage, loaded, panelVisible, pullRequestKey, queryClient, tab]);
   const panelClassName = [
     'mrpr-root mrpr-panel',
     scrolls ? 'mrpr-panel-scrolls' : undefined,

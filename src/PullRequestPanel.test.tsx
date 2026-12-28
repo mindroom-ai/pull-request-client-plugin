@@ -390,6 +390,38 @@ describe('PullRequestPanel', () => {
     expect(summary.getAttribute('aria-selected')).toBe('true');
   });
 
+  it.each(['page', 'side panel'])(
+    'does not carry the tab from the %s into the other view',
+    async (first) => {
+      const request = { owner: 'fable-labs', repo: 'paper-kite', number: 200 };
+      fetchMock.mockImplementation(async (url) =>
+        respond(url.includes('/files') ? [] : pull({ user: { login: 'kite-author' } }))
+      );
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const open = (onPage: boolean) =>
+        renderPluginComponent(
+          <QueryClientProvider client={client}>
+            <PullRequestPanel
+              roomId="!room:example.org"
+              request={request}
+              standalone={onPage ? { linkedSessions: null } : undefined}
+            />
+          </QueryClientProvider>,
+          { id: 'pull-requests', plugin, client: emptyMatrixClient }
+        );
+      const fromPage = first === 'page';
+      const initial = await open(fromPage);
+      const code = await initial.findByRole('tab', { name: 'Code' });
+      await click(code);
+      expect(code.getAttribute('aria-selected')).toBe('true');
+      initial.unmount();
+
+      const other = await open(!fromPage);
+      const summary = await other.findByRole('tab', { name: 'Summary' });
+      expect(summary.getAttribute('aria-selected')).toBe('true');
+    }
+  );
+
   it('does not remember Code for an unreadable PR that never showed any tabs', async () => {
     let readable = false;
     fetchMock.mockImplementation(async (url) => {
