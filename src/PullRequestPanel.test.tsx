@@ -907,6 +907,14 @@ describe('PullRequestPanel', () => {
       expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/pulls/200'))).toHaveLength(1);
       expect(filesRequests()).toHaveLength(1);
       expect(commitsRequests()).toHaveLength(1);
+
+      // Changing the request in the mounted panel keeps Code, now for this PR.
+      view.rerender(page(201));
+      await view.findByRole('link', { name: '#201' });
+      expect(view.getByRole('tab', { name: 'Code' }).getAttribute('aria-selected')).toBe('true');
+      view.rerender(page());
+      view.rerender(page(201));
+      expect(view.getByRole('tab', { name: 'Code' }).getAttribute('aria-selected')).toBe('true');
     });
 
     it('gives the Code tab the review threads and the commits, which it loads', async () => {

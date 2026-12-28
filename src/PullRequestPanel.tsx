@@ -570,11 +570,10 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
       )
     );
   });
-  const [tab, updateTab] = useState<Tab>(() => lastTabs.get(pullRequestKey) ?? 'summary');
-  const setTab = (next: Tab) => {
-    if (pullRequestKey) lastTabs.set(pullRequestKey, next);
-    updateTab(next);
-  };
+  const [tab, setTab] = useState<Tab>(() => lastTabs.get(pullRequestKey) ?? 'summary');
+  useEffect(() => {
+    if (pullRequestKey) lastTabs.set(pullRequestKey, tab);
+  }, [pullRequestKey, tab]);
   // The Timeline tab's order, kept here so switching tabs preserves it.
   const [order, setOrder] = useState<Order>('newest');
   // The commit the Code tab shows, chosen there or from the Timeline. It belongs to the pull
