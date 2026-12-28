@@ -38,7 +38,7 @@ import {
 import { GitHubErrorState, useErrorTokenReason } from './GitHubErrorState';
 import { PanelControlPill } from './PanelControlPill';
 import { LinkedThreads, PanelLinkedThreadsButton } from './LinkedThreads';
-import { usePullRequestLinkedThreads } from './threadPullRequests';
+import { keyOf, usePullRequestLinkedThreads } from './threadPullRequests';
 import {
   PullRequestActorLabel,
   PullRequestMetaLine,
@@ -528,6 +528,7 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
   const t = usePluginTranslation('pull-requests');
   const ref = useMemo(() => readRequest(request), [request]);
   const pullRequestKey = ref ? pullRequestUrl(ref) : '';
+  const tabKey = ref ? keyOf(ref) : '';
   const inPage = standalone !== undefined;
   const linkedThreads = usePullRequestLinkedThreads(inPage ? undefined : ref, roomId);
   const threadButton = !inPage && ref && (
@@ -571,7 +572,7 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
   });
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>(
-    () => (inPage ? undefined : lastTabs.get(queryClient)?.get(pullRequestKey)) ?? 'summary'
+    () => (inPage ? undefined : lastTabs.get(queryClient)?.get(tabKey)) ?? 'summary'
   );
   // The Timeline tab's order, kept here so switching tabs preserves it.
   const [order, setOrder] = useState<Order>('newest');
@@ -697,9 +698,9 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
   useEffect(() => {
     if (inPage || !loaded || !panelVisible) return;
     const tabs = lastTabs.get(queryClient) ?? new Map<string, Tab>();
-    tabs.set(pullRequestKey, tab);
+    tabs.set(tabKey, tab);
     lastTabs.set(queryClient, tabs);
-  }, [inPage, loaded, panelVisible, pullRequestKey, queryClient, tab]);
+  }, [inPage, loaded, panelVisible, queryClient, tab, tabKey]);
   const panelClassName = [
     'mrpr-root mrpr-panel',
     scrolls ? 'mrpr-panel-scrolls' : undefined,

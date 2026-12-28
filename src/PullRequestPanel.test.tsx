@@ -390,6 +390,22 @@ describe('PullRequestPanel', () => {
     expect(summary.getAttribute('aria-selected')).toBe('true');
   });
 
+  it('restores Code when the same PR is reopened with different repository casing', async () => {
+    const request = { owner: 'Fable-Labs', repo: 'Paper-Kite', number: 200 };
+    fetchMock.mockImplementation(async (url) =>
+      respond(url.includes('/files') ? [] : pull({ user: { login: 'kite-author' } }))
+    );
+    const view = await show(request);
+    const code = await view.findByRole('tab', { name: 'Code' });
+    await click(code);
+    expect(code.getAttribute('aria-selected')).toBe('true');
+
+    view.rerender(panelView(client));
+    view.rerender(panelView(client, { ...request, owner: 'fable-labs', repo: 'paper-kite' }));
+    const restoredCode = await view.findByRole('tab', { name: 'Code' });
+    expect(restoredCode.getAttribute('aria-selected')).toBe('true');
+  });
+
   it.each(['page', 'side panel'])(
     'does not carry the tab from the %s into the other view',
     async (first) => {
