@@ -28,9 +28,9 @@ function useLinkedThreadNavigation({ fromPanel, close }: NavigationOptions) {
     open(entry: PullRequestLinkedThread) {
       if (disabled(entry)) return;
       close?.();
-      if (fromPanel && entry.isCurrentRoom && mobile) panel?.close();
       if (current(entry)) {
-        if (fromPanel && !mobile && frame?.layout === 'filled') frame.setLayout('beside');
+        if (fromPanel && mobile) panel?.close();
+        else if (fromPanel && frame?.layout === 'filled') frame.setLayout('beside');
       } else if (fromPanel && !mobile) {
         navigateRoomThread(entry.roomId, entry.threadId, pullRequestPanelOptions(fromPanel));
       } else {

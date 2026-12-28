@@ -251,7 +251,7 @@ describe('Linked thread navigation', () => {
     ).toBe(true);
   });
 
-  it('on mobile omits the destination panel and closes the source panel only for local navigation', async () => {
+  it('on mobile navigates without closing the source panel or opening a destination panel', async () => {
     const client = testMatrixClient();
     link(addTestRoom(client, ROOM), '$Local');
     const other = addTestRoom(client, OTHER);
@@ -270,9 +270,7 @@ describe('Linked thread navigation', () => {
     expect(setLayout).not.toHaveBeenCalled();
     await click(view.getByRole('button', { name: 'Local' }));
     expect(mocks.navigate).toHaveBeenLastCalledWith(ROOM, '$Local');
-    const [, navigatedAt] = mocks.navigate.mock.invocationCallOrder;
-    if (navigatedAt === undefined) throw new Error('Missing second navigation');
-    expect(mocks.closePanel.mock.invocationCallOrder[0]).toBeLessThan(navigatedAt);
+    expect(mocks.closePanel).not.toHaveBeenCalled();
     expect(setLayout).not.toHaveBeenCalled();
   });
 

@@ -14,7 +14,7 @@ import {
   testMatrixClient,
   writeTestState,
 } from './testing/matrixClient';
-import PullRequestPanel from './PullRequestPanel';
+import PullRequestPanel, { resetPullRequestTabs } from './PullRequestPanel';
 import { resetPullRequestActions } from './actions/usePullRequestActions';
 import { useShownPullRequest } from './shownPullRequest';
 import { THREAD_PULL_REQUEST_EVENT_TYPE } from './threadPullRequests';
@@ -184,6 +184,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   resetPullRequestActions();
+  resetPullRequestTabs();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   roomServer.current = undefined;
@@ -853,6 +854,59 @@ describe('PullRequestPanel', () => {
       expect((await view.findByTestId('code-commit')).textContent).toBe('abcdef1234');
       await click(view.getByRole('button', { name: 'Choose All commits' }));
       expect(view.getByTestId('code-commit').textContent).toBe('all');
+    });
+
+    it('restores Code for the same PR on remount and refreshes its reads only once', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const request = { owner: 'fable-labs', repo: 'paper-kite', number: 200 };
+      const file = { filename: 'src/kite.ts', status: 'modified', additions: 1, deletions: 1 };
+      const repo = { full_name: `${request.owner}/${request.repo}` };
+      const pr = withHead({
+        user: { login: 'kite-tester' },
+        head: { ref: 'feature', sha: SHA, repo },
+        base: { ref: 'main', repo },
+        mergeable: true,
+      });
+      serve(pr, { files: [file], commits: COMMITS });
+      roomServer.current = githubServer(fetchMock).server;
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const page = (number?: number) => (
+        <QueryClientProvider client={client}>
+          {number && (
+            <PullRequestPanel roomId="!room:example.org" request={{ ...request, number }} />
+          )}
+        </QueryClientProvider>
+      );
+      const view = await renderPluginComponent(page(200), {
+        id: 'pull-requests',
+        plugin,
+        client: emptyMatrixClient,
+      });
+      await view.findByRole('heading', { name: 'Add pull request cards' });
+      await click(view.getByRole('tab', { name: 'Timeline' }));
+      await click(await view.findByRole('button', { name: 'View commit abcdef1' }));
+      await view.findByText('src/kite.ts');
+      expect(view.getByTestId('code-commit').textContent).toBe('abcdef1234');
+      view.rerender(page());
+      view.rerender(page(201));
+      await view.findByRole('heading', { name: 'Add pull request cards' });
+      expect(view.getByRole('tab', { name: 'Summary' }).getAttribute('aria-selected')).toBe('true');
+      view.rerender(page());
+
+      vi.setSystemTime(Date.now() + 16_000);
+      serve(
+        { ...pr, title: 'Refresh the kite' },
+        { files: [{ ...file, filename: 'src/updated-kite.ts' }], commits: COMMITS }
+      );
+      fetchMock.mockClear();
+      view.rerender(page(200));
+      expect(view.getByRole('tab', { name: 'Code' }).getAttribute('aria-selected')).toBe('true');
+      await view.findByRole('heading', { name: 'Refresh the kite' });
+      await view.findByText('src/updated-kite.ts');
+      expect(view.getByTestId('code-commit').textContent).toBe('all');
+      expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/pulls/200'))).toHaveLength(1);
+      expect(filesRequests()).toHaveLength(1);
+      expect(commitsRequests()).toHaveLength(1);
     });
 
     it('gives the Code tab the review threads and the commits, which it loads', async () => {

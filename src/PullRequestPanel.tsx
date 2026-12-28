@@ -74,6 +74,9 @@ import {
 
 const TABS = ['summary', 'timeline', 'code'] as const;
 type Tab = (typeof TABS)[number];
+const lastTabs = new Map<string, Tab>();
+
+export const resetPullRequestTabs = () => lastTabs.clear();
 
 /** The pull request a side panel request names, or undefined for anything that is not one. */
 function readRequest(request: unknown): PullRequestRef | undefined {
@@ -567,7 +570,11 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
       )
     );
   });
-  const [tab, setTab] = useState<Tab>('summary');
+  const [tab, updateTab] = useState<Tab>(() => lastTabs.get(pullRequestKey) ?? 'summary');
+  const setTab = (next: Tab) => {
+    if (pullRequestKey) lastTabs.set(pullRequestKey, next);
+    updateTab(next);
+  };
   // The Timeline tab's order, kept here so switching tabs preserves it.
   const [order, setOrder] = useState<Order>('newest');
   // The commit the Code tab shows, chosen there or from the Timeline. It belongs to the pull

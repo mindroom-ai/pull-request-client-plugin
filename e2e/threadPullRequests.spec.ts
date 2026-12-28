@@ -2162,6 +2162,7 @@ test('switches from a filled Code panel to another linked thread without closing
   const linked = page.getByRole('dialog', { name: 'Linked threads (2)' });
   await expect(linked.getByText('Current')).toBeVisible();
   await shotBothThemes(page, 'panel-linked-threads');
+  const source = page.url();
   await linked.getByRole('button', { name: THREADS.program.topic }).click();
   await expect(linked).toHaveCount(0);
   await expect(banner(page)).toContainText('Platform');
@@ -2172,6 +2173,16 @@ test('switches from a filled Code panel to another linked thread without closing
   await expect(
     panel(page).getByRole('button', { name: 'Fill the room with Pull request' })
   ).toHaveAttribute('aria-pressed', 'false');
+  await page.goBack();
+  await expect(page).toHaveURL(source);
+  await expect(panel(page).locator('.mrpr-panel-title')).toHaveText(PULLS.sessionStore.title);
+  await expect(panel(page).getByRole('tab', { name: 'Code' })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
+  await expect(
+    panel(page).getByRole('button', { name: 'Fill the room with Pull request' })
+  ).toHaveAttribute('aria-pressed', 'true');
   expect(unanswered).toEqual([]);
 });
 
