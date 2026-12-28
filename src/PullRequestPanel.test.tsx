@@ -13,12 +13,10 @@ import {
   emptyMatrixClient,
   linkTestThread,
   testMatrixClient,
-  writeTestState,
 } from './testing/matrixClient';
 import PullRequestPanel from './PullRequestPanel';
 import { resetPullRequestActions } from './actions/usePullRequestActions';
 import { useShownPullRequest } from './shownPullRequest';
-import { THREAD_PULL_REQUEST_EVENT_TYPE } from './threadPullRequests';
 import { githubServer } from './testing/mindroomServer';
 
 // The Code tab's diff libraries need a browser; the tab stands in as its file paths, what it was
@@ -160,16 +158,21 @@ const waitUntil = async (check: () => void) => {
 const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 const filesRequests = () => fetchMock.mock.calls.filter(([url]) => url.includes('/files'));
 
+const panelView = (queryClient: QueryClient, ...request: [] | [unknown]) => (
+  <QueryClientProvider client={queryClient}>
+    {request.length > 0 && <PullRequestPanel roomId="!room:example.org" request={request[0]} />}
+  </QueryClientProvider>
+);
+
 let client: QueryClient;
 const show = async (...args: [] | [unknown]) => {
   const request = args.length === 0 ? REQUEST : args[0];
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return renderPluginComponent(
-    <QueryClientProvider client={client}>
-      <PullRequestPanel roomId="!room:example.org" request={request} />
-    </QueryClientProvider>,
-    { id: 'pull-requests', plugin, client: emptyMatrixClient }
-  );
+  return renderPluginComponent(panelView(client, request), {
+    id: 'pull-requests',
+    plugin,
+    client: emptyMatrixClient,
+  });
 };
 
 beforeEach(() => {
@@ -364,12 +367,11 @@ describe('PullRequestPanel', () => {
       return {
         queryClient,
         open: () =>
-          renderPluginComponent(
-            <QueryClientProvider client={queryClient}>
-              <PullRequestPanel roomId="!room:example.org" request={request} />
-            </QueryClientProvider>,
-            { id: 'pull-requests', plugin, client: matrix }
-          ),
+          renderPluginComponent(panelView(queryClient, request), {
+            id: 'pull-requests',
+            plugin,
+            client: matrix,
+          }),
       };
     };
     const first = session('@kite-reader:example.org');
@@ -398,16 +400,10 @@ describe('PullRequestPanel', () => {
       return respond([]);
     });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const page = (number?: number) => (
-      <QueryClientProvider client={client}>
-        {number && (
-          <PullRequestPanel
-            roomId="!room:example.org"
-            request={{ owner: 'fable-labs', repo: 'paper-kite', number }}
-          />
-        )}
-      </QueryClientProvider>
-    );
+    const page = (number?: number) =>
+      number === undefined
+        ? panelView(client)
+        : panelView(client, { owner: 'fable-labs', repo: 'paper-kite', number });
     const view = await renderPluginComponent(page(1), {
       id: 'pull-requests',
       plugin,
@@ -945,13 +941,8 @@ describe('PullRequestPanel', () => {
       serve(pr, { files: [file], commits: COMMITS });
       roomServer.current = githubServer(fetchMock).server;
       const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      const page = (number?: number) => (
-        <QueryClientProvider client={client}>
-          {number && (
-            <PullRequestPanel roomId="!room:example.org" request={{ ...request, number }} />
-          )}
-        </QueryClientProvider>
-      );
+      const page = (number?: number) =>
+        number === undefined ? panelView(client) : panelView(client, { ...request, number });
       const view = await renderPluginComponent(page(200), {
         id: 'pull-requests',
         plugin,
@@ -3037,19 +3028,13 @@ describe('flat header controls', () => {
     panelControl.close = undefined;
   });
 
-  const panelView = (request: unknown) => (
-    <QueryClientProvider client={client}>
-      <PullRequestPanel roomId="!room:example.org" request={request} />
-    </QueryClientProvider>
-  );
-
   const showWithFrame = async (
     request: unknown,
     frame?: PanelFrame,
     matrix = emptyMatrixClient
   ) => {
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    return renderPluginComponent(panelView(request), {
+    return renderPluginComponent(panelView(client, request), {
       id: 'pull-requests',
       plugin,
       client: matrix,
@@ -3148,13 +3133,13 @@ describe('flat header controls', () => {
     // With both PRs cached, Summary stays mounted while the request changes.
     const view = await showWithFrame(next, undefined, matrix);
     await view.findByRole('link', { name: '#201' });
-    view.rerender(panelView(REQUEST));
+    view.rerender(panelView(client, REQUEST));
     await view.findByRole('link', { name: '#200' });
     const filter = () =>
       view.getByRole('searchbox', { name: 'Filter 7 threads...' }) as HTMLInputElement;
     await type(filter(), 'diff');
     expect(filter().value).toBe('diff');
-    view.rerender(panelView(next));
+    view.rerender(panelView(client, next));
     expect(view.getByRole('link', { name: '#201' })).toBeTruthy();
     expect(filter().value).toBe('');
   });
@@ -3165,14 +3150,9 @@ describe('flat header controls', () => {
     const matrix = testMatrixClient();
     const room = addTestRoom(matrix, '!room:example.org');
     const request = { owner: 'fable-labs', repo: 'paper-kite', number: 200 };
-    writeTestState(
-      room,
-      THREAD_PULL_REQUEST_EVENT_TYPE,
-      '["$discussion","fable-labs/paper-kite#200"]',
-      {
-        url: 'https://github.com/fable-labs/paper-kite/pull/200',
-      }
-    );
+    linkTestThread(room, '$discussion', request.number, {
+      repository: `${request.owner}/${request.repo}`,
+    });
     const setLayout = vi.fn();
     const view = await showWithFrame(
       request,

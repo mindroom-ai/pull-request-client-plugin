@@ -4,11 +4,12 @@ import { renderPluginComponent } from '@mindroom/client-sdk/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import plugin from './index';
 import { LinkedThreads, PanelLinkedThreadsButton } from './LinkedThreads';
-import { THREAD_PULL_REQUEST_EVENT_TYPE, usePullRequestLinkedThreads } from './threadPullRequests';
+import { usePullRequestLinkedThreads } from './threadPullRequests';
 import { act } from './testing/act';
 import { trapOptions } from './testing/focusTrapStandIn';
 import {
   addTestRoom,
+  linkTestThread,
   resolveTestThread,
   testMatrixClient,
   writeTestState,
@@ -38,17 +39,11 @@ const ROOM = '!local:example.org';
 const OTHER = '!other:example.org';
 const REF = { owner: 'fable-labs', repo: 'paper-kite', number: 200 };
 const link = (room: ReturnType<typeof addTestRoom>, id: string, day = 1, linked = true) =>
-  writeTestState(
-    room,
-    THREAD_PULL_REQUEST_EVENT_TYPE,
-    JSON.stringify([id, `${REF.owner}/${REF.repo}#${REF.number}`]),
-    linked
-      ? {
-          url: `https://github.com/${REF.owner}/${REF.repo}/pull/${REF.number}`,
-          set_at: `2026-11-${String(day).padStart(2, '0')}T10:00:00Z`,
-        }
-      : {}
-  );
+  linkTestThread(room, id, REF.number, {
+    repository: `${REF.owner}/${REF.repo}`,
+    setAt: `2026-11-${String(day).padStart(2, '0')}T10:00:00Z`,
+    linked,
+  });
 const click = (element: HTMLElement) => act(async () => element.click());
 const search = (element: HTMLElement, text: string) =>
   act(async () => {
@@ -105,9 +100,10 @@ describe('Matrix linked thread index', () => {
     resolveTestThread(local, '$LatestDone');
     link(invite, '$Invited');
     mocks.shown = '$Current';
+    const mixedCaseRef = { ...REF, owner: 'Fable-Labs', repo: 'Paper-Kite' };
     const Probe = () => (
       <output>
-        {usePullRequestLinkedThreads(REF, ROOM)
+        {usePullRequestLinkedThreads(mixedCaseRef, ROOM)
           .map(({ threadId, resolved }) => `${threadId}${resolved ? '!' : ''}`)
           .join(' ')}
       </output>
@@ -204,7 +200,7 @@ describe('Linked thread navigation', () => {
     link(addTestRoom(client, ROOM), '$Local');
     const view = await render(<Surface fromPanel={false} />, client);
     await click(view.getByRole('button', { name: 'Local' }));
-    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(ROOM, '$Local');
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(ROOM, '$Local', undefined);
     expect(mocks.closePanel).not.toHaveBeenCalled();
   });
 
@@ -265,11 +261,11 @@ describe('Linked thread navigation', () => {
     expect(view.getByText('This room')).toBeTruthy();
     expect(view.getByText('Other rooms')).toBeTruthy();
     await click(view.getByRole('button', { name: 'Remote Design room' }));
-    expect(mocks.navigate).toHaveBeenLastCalledWith(OTHER, '$Remote');
+    expect(mocks.navigate).toHaveBeenLastCalledWith(OTHER, '$Remote', undefined);
     expect(mocks.closePanel).not.toHaveBeenCalled();
     expect(setLayout).not.toHaveBeenCalled();
     await click(view.getByRole('button', { name: 'Local' }));
-    expect(mocks.navigate).toHaveBeenLastCalledWith(ROOM, '$Local');
+    expect(mocks.navigate).toHaveBeenLastCalledWith(ROOM, '$Local', undefined);
     expect(mocks.closePanel).not.toHaveBeenCalled();
     expect(setLayout).not.toHaveBeenCalled();
   });

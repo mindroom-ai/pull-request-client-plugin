@@ -44,16 +44,13 @@ export function linkTestThread(
   room: Room,
   threadId: string,
   number: number,
-  setAt = '',
-  linked = true
+  { setAt = '', linked = true, repository = 'mindroom-ai/mindroom-chat' } = {}
 ) {
   writeTestState(
     room,
     THREAD_PULL_REQUEST_EVENT_TYPE,
-    JSON.stringify([threadId, `mindroom-ai/mindroom-chat#${number}`]),
-    linked
-      ? { url: `https://github.com/mindroom-ai/mindroom-chat/pull/${number}`, set_at: setAt }
-      : {}
+    JSON.stringify([threadId, `${repository}#${number}`]),
+    linked ? { url: `https://github.com/${repository}/pull/${number}`, set_at: setAt } : {}
   );
 }
 

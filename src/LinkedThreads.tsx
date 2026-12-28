@@ -3,17 +3,17 @@ import FocusTrap from 'focus-trap-react';
 import { IconButton, type RectCords } from 'folds';
 import { MessageSquare, Search } from 'lucide-react';
 import { usePanelFrame, usePluginTranslation, useRoomSidePanel } from '@mindroom/client-sdk/core';
-import { useRoomNavigate, useShownThread, useThreadTitle } from '@mindroom/client-sdk/room';
+import { useShownThread, useThreadTitle } from '@mindroom/client-sdk/room';
 import { IconTooltip, Menu, PopOut, TextField, useScreenSize } from '@mindroom/client-sdk/ui';
 import type { PullRequestRef } from './github';
-import { pullRequestPanelOptions } from './pullRequestSessions';
+import { useOpenPullRequestSession } from './pullRequestSessions';
 import { pluginRootStyle } from './theme';
 import type { PullRequestLinkedThread } from './threadPullRequests';
 
 type NavigationOptions = { fromPanel?: PullRequestRef; close?: () => void };
 
 function useLinkedThreadNavigation({ fromPanel, close }: NavigationOptions) {
-  const { navigateRoomThread } = useRoomNavigate();
+  const openSession = useOpenPullRequestSession(fromPanel);
   const shown = useShownThread();
   const frame = usePanelFrame();
   const panel = useRoomSidePanel('pull-requests', 'pull-request');
@@ -28,14 +28,9 @@ function useLinkedThreadNavigation({ fromPanel, close }: NavigationOptions) {
     open(entry: PullRequestLinkedThread) {
       if (disabled(entry)) return;
       close?.();
-      if (current(entry)) {
-        if (fromPanel && mobile) panel?.close();
-        else if (fromPanel && frame?.layout === 'filled') frame.setLayout('beside');
-      } else if (fromPanel && !mobile) {
-        navigateRoomThread(entry.roomId, entry.threadId, pullRequestPanelOptions(fromPanel));
-      } else {
-        navigateRoomThread(entry.roomId, entry.threadId);
-      }
+      if (!current(entry)) openSession(entry.roomId, entry.threadId);
+      else if (fromPanel && mobile) panel?.close();
+      else if (fromPanel && frame?.layout === 'filled') frame.setLayout('beside');
     },
   };
 }

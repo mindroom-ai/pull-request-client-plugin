@@ -2147,17 +2147,18 @@ test('switches from a filled Code panel to another linked thread without closing
   const unanswered = await stubGitHub(page);
   await openRoom(page);
   await cardChips(page, roots.sessions, PULLS.sessionStore).click();
-  await expect(panel(page).locator('.mrpr-panel-title')).toHaveText(PULLS.sessionStore.title, {
+  const prPanel = panel(page);
+  const code = prPanel.getByRole('tab', { name: 'Code' });
+  const fill = prPanel.getByRole('button', { name: 'Fill the room with Pull request' });
+  await expect(prPanel.locator('.mrpr-panel-title')).toHaveText(PULLS.sessionStore.title, {
     timeout: 30_000,
   });
-  const threads = panel(page).locator('.mrpr-meta-row').filter({ hasText: THREADS.program.topic });
+  const threads = prPanel.locator('.mrpr-meta-row').filter({ hasText: THREADS.program.topic });
   await expect(threads.getByRole('button', { name: THREADS.program.topic })).toBeVisible();
-  await panel(page).getByRole('button', { name: 'Fill the room with Pull request' }).click();
-  await panel(page).getByRole('tab', { name: 'Code' }).click();
-  await panel(page).getByRole('button', { name: 'Hide pull request details' }).click();
-  const trigger = panel(page)
-    .locator('.mrpr-bar')
-    .getByRole('button', { name: 'Linked threads (2)' });
+  await fill.click();
+  await code.click();
+  await prPanel.getByRole('button', { name: 'Hide pull request details' }).click();
+  const trigger = prPanel.locator('.mrpr-bar').getByRole('button', { name: 'Linked threads (2)' });
   await trigger.click();
   const linked = page.getByRole('dialog', { name: 'Linked threads (2)' });
   await expect(linked.getByText('Current')).toBeVisible();
@@ -2166,23 +2167,13 @@ test('switches from a filled Code panel to another linked thread without closing
   await linked.getByRole('button', { name: THREADS.program.topic }).click();
   await expect(linked).toHaveCount(0);
   await expect(banner(page)).toContainText('Platform');
-  await expect(panel(page).getByRole('tab', { name: 'Code' })).toHaveAttribute(
-    'aria-selected',
-    'true'
-  );
-  await expect(
-    panel(page).getByRole('button', { name: 'Fill the room with Pull request' })
-  ).toHaveAttribute('aria-pressed', 'false');
+  await expect(code).toHaveAttribute('aria-selected', 'true');
+  await expect(fill).toHaveAttribute('aria-pressed', 'false');
   await page.goBack();
   await expect(page).toHaveURL(source);
-  await expect(panel(page).locator('.mrpr-panel-title')).toHaveText(PULLS.sessionStore.title);
-  await expect(panel(page).getByRole('tab', { name: 'Code' })).toHaveAttribute(
-    'aria-selected',
-    'true'
-  );
-  await expect(
-    panel(page).getByRole('button', { name: 'Fill the room with Pull request' })
-  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(prPanel.locator('.mrpr-panel-title')).toHaveText(PULLS.sessionStore.title);
+  await expect(code).toHaveAttribute('aria-selected', 'true');
+  await expect(fill).toHaveAttribute('aria-pressed', 'true');
   expect(unanswered).toEqual([]);
 });
 

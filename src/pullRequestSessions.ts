@@ -25,9 +25,13 @@ export const pullRequestPanelOptions = (request: PullRequestRef) => ({
   sidePanel: { pluginId: 'pull-requests', panelId: 'pull-request', request },
 });
 
-export function useOpenPullRequestSession(request: PullRequestRef) {
+export function useOpenPullRequestSession(request?: PullRequestRef) {
   const { navigateRoomThread } = useRoomNavigate();
   const mobile = useScreenSize() === 'Mobile';
   return (roomId: string, threadId: string) =>
-    navigateRoomThread(roomId, threadId, mobile ? undefined : pullRequestPanelOptions(request));
+    navigateRoomThread(
+      roomId,
+      threadId,
+      mobile || !request ? undefined : pullRequestPanelOptions(request)
+    );
 }

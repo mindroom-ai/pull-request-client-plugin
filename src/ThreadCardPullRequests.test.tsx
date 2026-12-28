@@ -15,13 +15,11 @@ import {
 import { linkedRoom, type TestLink, type TestWorktree } from './testing/linkedRoom';
 import { githubServer } from './testing/mindroomServer';
 import { ThreadCardPullRequests } from './ThreadCardPullRequests';
-import { THREAD_PULL_REQUEST_EVENT_TYPE } from './threadPullRequests';
 import {
   addTestRoom,
   emptyMatrixClient,
   linkTestThread,
   testMatrixClient,
-  writeTestState,
 } from './testing/matrixClient';
 
 const ROOM_ID = '!room:example.org';
@@ -944,15 +942,10 @@ describe('ThreadCardPullRequests', () => {
   it('opens the PR in the destination thread and keeps the click from the card', async () => {
     const room = addTestRoom(testMatrixClient(), ROOM_ID);
     for (const number of [1, 2]) {
-      writeTestState(
-        room,
-        THREAD_PULL_REQUEST_EVENT_TYPE,
-        JSON.stringify([THREAD, `fable-labs/paper-kite#${number}`]),
-        {
-          url: `https://github.com/fable-labs/paper-kite/pull/${number}`,
-          set_at: '2026-11-15T10:00:00Z',
-        }
-      );
+      linkTestThread(room, THREAD, number, {
+        repository: 'fable-labs/paper-kite',
+        setAt: '2026-11-15T10:00:00Z',
+      });
     }
     const onParentClick = vi.fn();
     const view = await show(room, { onParentClick });
