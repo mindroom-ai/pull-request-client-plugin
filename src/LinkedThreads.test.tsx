@@ -37,9 +37,13 @@ vi.mock('focus-trap-react', async () => ({
 
 const ROOM = '!local:example.org';
 const OTHER = '!other:example.org';
-const REF = { owner: 'MINDROOM-AI', repo: 'MindRoom-Chat', number: 200 };
-const link = (room: ReturnType<typeof addTestRoom>, id: string, day = 1) =>
-  linkTestThread(room, id, 200, `2026-11-${String(day).padStart(2, '0')}T10:00:00Z`);
+const REF = { owner: 'fable-labs', repo: 'paper-kite', number: 200 };
+const link = (room: ReturnType<typeof addTestRoom>, id: string, day = 1, linked = true) =>
+  linkTestThread(room, id, REF.number, {
+    repository: `${REF.owner}/${REF.repo}`,
+    setAt: `2026-11-${String(day).padStart(2, '0')}T10:00:00Z`,
+    linked,
+  });
 const click = (element: HTMLElement) => act(async () => element.click());
 const search = (element: HTMLElement, text: string) =>
   act(async () => {
@@ -52,12 +56,27 @@ const render = (
   options?: Pick<Parameters<typeof renderPluginComponent>[1], 'frame' | 'screenSize'>
 ) => renderPluginComponent(ui, { id: 'pull-requests', plugin, client, ...options });
 
-function Surface({ toolbar, chips, menu }: { toolbar?: boolean; chips?: boolean; menu?: boolean }) {
+function Surface({
+  toolbar,
+  chips,
+  menu,
+  fromPanel = true,
+}: {
+  toolbar?: boolean;
+  chips?: boolean;
+  menu?: boolean;
+  fromPanel?: boolean;
+}) {
   const threads = usePullRequestLinkedThreads(REF, ROOM);
   return toolbar ? (
-    <PanelLinkedThreadsButton threads={threads} />
+    <PanelLinkedThreadsButton threads={threads} pullRequest={REF} />
   ) : (
-    <LinkedThreads threads={threads} fromPanel chips={chips} menu={menu} />
+    <LinkedThreads
+      threads={threads}
+      fromPanel={fromPanel ? REF : undefined}
+      chips={chips}
+      menu={menu}
+    />
   );
 }
 
@@ -81,9 +100,10 @@ describe('Matrix linked thread index', () => {
     resolveTestThread(local, '$LatestDone');
     link(invite, '$Invited');
     mocks.shown = '$Current';
+    const mixedCaseRef = { ...REF, owner: 'Fable-Labs', repo: 'Paper-Kite' };
     const Probe = () => (
       <output>
-        {usePullRequestLinkedThreads(REF, ROOM)
+        {usePullRequestLinkedThreads(mixedCaseRef, ROOM)
           .map(({ threadId, resolved }) => `${threadId}${resolved ? '!' : ''}`)
           .join(' ')}
       </output>
@@ -112,7 +132,7 @@ describe('Matrix linked thread index', () => {
     both('$Current $Local $FirstDone $Remote $LatestDone!');
     await act(async () => resolveTestThread(other, '$Remote'));
     both('$Current $Local $FirstDone $LatestDone! $Remote!');
-    await act(async () => linkTestThread(local, '$Local', 200, '', false));
+    await act(async () => link(local, '$Local', 1, false));
     both('$Current $FirstDone $LatestDone! $Remote!');
     await act(async () => other.updateMyMembership('leave'));
     both('$Current $LatestDone!');
@@ -129,7 +149,7 @@ describe('Matrix linked thread index', () => {
 });
 
 describe('Linked thread navigation', () => {
-  it('opens the floating list, focuses its trigger on Escape, and keeps a filled PR beside another local thread', async () => {
+  it('opens the floating list, focuses its trigger on Escape, and opens the PR in the destination without changing the filled layout', async () => {
     const client = testMatrixClient();
     const local = addTestRoom(client, ROOM);
     link(local, '$Current');
@@ -152,8 +172,35 @@ describe('Linked thread navigation', () => {
     await click(trigger);
     await click(view.getByRole('button', { name: 'Follow-up' }));
     expect(view.queryByRole('dialog')).toBeNull();
-    expect(mocks.navigate).toHaveBeenCalledWith(ROOM, '$Follow-up');
-    expect(setLayout).toHaveBeenCalledExactlyOnceWith('beside');
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(ROOM, '$Follow-up', {
+      sidePanel: { pluginId: 'pull-requests', panelId: 'pull-request', request: REF },
+    });
+    expect(setLayout).not.toHaveBeenCalled();
+    expect(mocks.closePanel).not.toHaveBeenCalled();
+  });
+
+  it('opens the same PR from a single linked thread in another room', async () => {
+    const client = testMatrixClient();
+    link(addTestRoom(client, OTHER), '$Remote');
+    mocks.shown = '$Remote';
+    const setLayout = vi.fn();
+    const view = await render(<Surface toolbar />, client, {
+      frame: { layout: 'filled', label: 'PR', setLayout },
+    });
+    await click(view.getByRole('button', { name: 'Linked thread: Remote' }));
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(OTHER, '$Remote', {
+      sidePanel: { pluginId: 'pull-requests', panelId: 'pull-request', request: REF },
+    });
+    expect(setLayout).not.toHaveBeenCalled();
+    expect(mocks.closePanel).not.toHaveBeenCalled();
+  });
+
+  it('navigates without opening a PR when the linked list is outside the panel', async () => {
+    const client = testMatrixClient();
+    link(addTestRoom(client, ROOM), '$Local');
+    const view = await render(<Surface fromPanel={false} />, client);
+    await click(view.getByRole('button', { name: 'Local' }));
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(ROOM, '$Local', undefined);
     expect(mocks.closePanel).not.toHaveBeenCalled();
   });
 
@@ -190,6 +237,7 @@ describe('Linked thread navigation', () => {
     await click(filled.getByRole('button', { name: 'Linked thread: Current thread' }));
     expect(setLayout).toHaveBeenCalledExactlyOnceWith('beside');
     expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(mocks.closePanel).not.toHaveBeenCalled();
     filled.unmount();
     const beside = await render(<Surface chips />, client, {
       frame: { layout: 'beside', label: 'PR', setLayout },
@@ -199,7 +247,7 @@ describe('Linked thread navigation', () => {
     ).toBe(true);
   });
 
-  it('on mobile closes before local navigation, but never touches the panel when changing room', async () => {
+  it('on mobile navigates without closing the source panel or opening a destination panel', async () => {
     const client = testMatrixClient();
     link(addTestRoom(client, ROOM), '$Local');
     const other = addTestRoom(client, OTHER);
@@ -213,14 +261,12 @@ describe('Linked thread navigation', () => {
     expect(view.getByText('This room')).toBeTruthy();
     expect(view.getByText('Other rooms')).toBeTruthy();
     await click(view.getByRole('button', { name: 'Remote Design room' }));
-    expect(mocks.navigate).toHaveBeenLastCalledWith(OTHER, '$Remote');
+    expect(mocks.navigate).toHaveBeenLastCalledWith(OTHER, '$Remote', undefined);
     expect(mocks.closePanel).not.toHaveBeenCalled();
     expect(setLayout).not.toHaveBeenCalled();
     await click(view.getByRole('button', { name: 'Local' }));
-    expect(mocks.navigate).toHaveBeenLastCalledWith(ROOM, '$Local');
-    const [, navigatedAt] = mocks.navigate.mock.invocationCallOrder;
-    if (navigatedAt === undefined) throw new Error('Missing second navigation');
-    expect(mocks.closePanel.mock.invocationCallOrder[0]).toBeLessThan(navigatedAt);
+    expect(mocks.navigate).toHaveBeenLastCalledWith(ROOM, '$Local', undefined);
+    expect(mocks.closePanel).not.toHaveBeenCalled();
     expect(setLayout).not.toHaveBeenCalled();
   });
 

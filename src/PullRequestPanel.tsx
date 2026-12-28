@@ -15,7 +15,7 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { IconButton as PlainIconButton } from 'folds';
 import { ArrowLeft, ChevronDown, ChevronUp, FileDiff, LoaderCircle } from 'lucide-react';
 import { usePanelFrame, usePluginTranslation } from '@mindroom/client-sdk/core';
@@ -38,7 +38,7 @@ import {
 import { GitHubErrorState, useErrorTokenReason } from './GitHubErrorState';
 import { PanelControlPill } from './PanelControlPill';
 import { LinkedThreads, PanelLinkedThreadsButton } from './LinkedThreads';
-import { usePullRequestLinkedThreads } from './threadPullRequests';
+import { keyOf, usePullRequestLinkedThreads } from './threadPullRequests';
 import {
   PullRequestActorLabel,
   PullRequestMetaLine,
@@ -74,6 +74,8 @@ import {
 
 const TABS = ['summary', 'timeline', 'code'] as const;
 type Tab = (typeof TABS)[number];
+// Chat gives each signed-in session its own query client.
+const lastTabs = new WeakMap<QueryClient, Map<string, Tab>>();
 
 /** The pull request a side panel request names, or undefined for anything that is not one. */
 function readRequest(request: unknown): PullRequestRef | undefined {
@@ -526,10 +528,11 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
   const t = usePluginTranslation('pull-requests');
   const ref = useMemo(() => readRequest(request), [request]);
   const pullRequestKey = ref ? pullRequestUrl(ref) : '';
+  const tabKey = ref ? keyOf(ref) : '';
   const inPage = standalone !== undefined;
   const linkedThreads = usePullRequestLinkedThreads(inPage ? undefined : ref, roomId);
   const threadButton = !inPage && ref && (
-    <PanelLinkedThreadsButton key={pullRequestKey} threads={linkedThreads} />
+    <PanelLinkedThreadsButton key={pullRequestKey} threads={linkedThreads} pullRequest={ref} />
   );
   // The open thread's pull requests menu marks the item of the pull request the panel shows.
   useEffect(() => {
@@ -567,7 +570,10 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
       )
     );
   });
-  const [tab, setTab] = useState<Tab>('summary');
+  const queryClient = useQueryClient();
+  const [tab, setTab] = useState<Tab>(
+    () => (inPage ? undefined : lastTabs.get(queryClient)?.get(tabKey)) ?? 'summary'
+  );
   // The Timeline tab's order, kept here so switching tabs preserves it.
   const [order, setOrder] = useState<Order>('newest');
   // The commit the Code tab shows, chosen there or from the Timeline. It belongs to the pull
@@ -594,7 +600,6 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
   const actions = usePullRequestActions(ref, pr);
   // A branch is out of date only while the pull request can still merge.
   const behind = useBehindBy(ref, pr?.baseRef ?? '', pr?.headSha ?? '', pr?.state === 'open');
-  const queryClient = useQueryClient();
   const frame = usePanelFrame();
   const panelVisible = inPage || frame?.layout !== 'folded';
   // Room opens send a new request; the page uses its click counter so filter changes don't count.
@@ -690,6 +695,12 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
         end={<ChecksStatusLine pullRequest={pr} pullRequestRef={ref} />}
       />
     ) : null;
+  useEffect(() => {
+    if (inPage || !loaded || !panelVisible) return;
+    const tabs = lastTabs.get(queryClient) ?? new Map<string, Tab>();
+    tabs.set(tabKey, tab);
+    lastTabs.set(queryClient, tabs);
+  }, [inPage, loaded, panelVisible, queryClient, tab, tabKey]);
   const panelClassName = [
     'mrpr-root mrpr-panel',
     scrolls ? 'mrpr-panel-scrolls' : undefined,
@@ -818,7 +829,7 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
                         <LinkedThreads
                           key={pullRequestKey}
                           threads={linkedThreads}
-                          fromPanel
+                          fromPanel={ref}
                           chips
                         />
                       )
