@@ -388,6 +388,46 @@ describe('PullRequestPanel', () => {
     expect(summary.getAttribute('aria-selected')).toBe('true');
   });
 
+  it('does not remember Code for an unreadable PR that never showed any tabs', async () => {
+    let readable = false;
+    fetchMock.mockImplementation(async (url) => {
+      if (url.endsWith('/pulls/2') && !readable) return respond({ message: 'Not Found' }, 404);
+      if (/\/pulls\/[12]$/.test(url)) {
+        return respond(pull({ user: { login: 'kite-author' } }));
+      }
+      return respond([]);
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = (number?: number) => (
+      <QueryClientProvider client={client}>
+        {number && (
+          <PullRequestPanel
+            roomId="!room:example.org"
+            request={{ owner: 'fable-labs', repo: 'paper-kite', number }}
+          />
+        )}
+      </QueryClientProvider>
+    );
+    const view = await renderPluginComponent(page(1), {
+      id: 'pull-requests',
+      plugin,
+      client: emptyMatrixClient,
+    });
+    const code = await view.findByRole('tab', { name: 'Code' });
+    await click(code);
+    expect(code.getAttribute('aria-selected')).toBe('true');
+
+    view.rerender(page(2));
+    await view.findByText(/GitHub did not find this pull request/);
+    expect(view.queryByRole('tablist')).toBeNull();
+    view.rerender(page());
+
+    readable = true;
+    view.rerender(page(2));
+    const summary = await view.findByRole('tab', { name: 'Summary' });
+    expect(summary.getAttribute('aria-selected')).toBe('true');
+  });
+
   it('loads the files only when the Code tab shows', async () => {
     const view = await show();
     await view.findByText('Add pull request cards');

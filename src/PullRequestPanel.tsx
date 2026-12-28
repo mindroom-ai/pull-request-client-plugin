@@ -573,12 +573,6 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
   const [tab, setTab] = useState<Tab>(
     () => lastTabs.get(queryClient)?.get(pullRequestKey) ?? 'summary'
   );
-  useEffect(() => {
-    if (!pullRequestKey) return;
-    const tabs = lastTabs.get(queryClient) ?? new Map<string, Tab>();
-    tabs.set(pullRequestKey, tab);
-    lastTabs.set(queryClient, tabs);
-  }, [pullRequestKey, queryClient, tab]);
   // The Timeline tab's order, kept here so switching tabs preserves it.
   const [order, setOrder] = useState<Order>('newest');
   // The commit the Code tab shows, chosen there or from the Timeline. It belongs to the pull
@@ -700,6 +694,12 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
         end={<ChecksStatusLine pullRequest={pr} pullRequestRef={ref} />}
       />
     ) : null;
+  useEffect(() => {
+    if (!loaded || !panelVisible) return;
+    const tabs = lastTabs.get(queryClient) ?? new Map<string, Tab>();
+    tabs.set(pullRequestKey, tab);
+    lastTabs.set(queryClient, tabs);
+  }, [loaded, panelVisible, pullRequestKey, queryClient, tab]);
   const panelClassName = [
     'mrpr-root mrpr-panel',
     scrolls ? 'mrpr-panel-scrolls' : undefined,
