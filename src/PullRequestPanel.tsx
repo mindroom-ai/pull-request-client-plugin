@@ -15,7 +15,7 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { IconButton as PlainIconButton } from 'folds';
 import { ArrowLeft, ChevronDown, ChevronUp, FileDiff, LoaderCircle } from 'lucide-react';
 import { usePanelFrame, usePluginTranslation } from '@mindroom/client-sdk/core';
@@ -74,9 +74,8 @@ import {
 
 const TABS = ['summary', 'timeline', 'code'] as const;
 type Tab = (typeof TABS)[number];
-const lastTabs = new Map<string, Tab>();
-
-export const resetPullRequestTabs = () => lastTabs.clear();
+// Chat gives each signed-in session its own query client.
+const lastTabs = new WeakMap<QueryClient, Map<string, Tab>>();
 
 /** The pull request a side panel request names, or undefined for anything that is not one. */
 function readRequest(request: unknown): PullRequestRef | undefined {
@@ -570,10 +569,16 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
       )
     );
   });
-  const [tab, setTab] = useState<Tab>(() => lastTabs.get(pullRequestKey) ?? 'summary');
+  const queryClient = useQueryClient();
+  const [tab, setTab] = useState<Tab>(
+    () => lastTabs.get(queryClient)?.get(pullRequestKey) ?? 'summary'
+  );
   useEffect(() => {
-    if (pullRequestKey) lastTabs.set(pullRequestKey, tab);
-  }, [pullRequestKey, tab]);
+    if (!pullRequestKey) return;
+    const tabs = lastTabs.get(queryClient) ?? new Map<string, Tab>();
+    tabs.set(pullRequestKey, tab);
+    lastTabs.set(queryClient, tabs);
+  }, [pullRequestKey, queryClient, tab]);
   // The Timeline tab's order, kept here so switching tabs preserves it.
   const [order, setOrder] = useState<Order>('newest');
   // The commit the Code tab shows, chosen there or from the Timeline. It belongs to the pull
@@ -600,7 +605,6 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
   const actions = usePullRequestActions(ref, pr);
   // A branch is out of date only while the pull request can still merge.
   const behind = useBehindBy(ref, pr?.baseRef ?? '', pr?.headSha ?? '', pr?.state === 'open');
-  const queryClient = useQueryClient();
   const frame = usePanelFrame();
   const panelVisible = inPage || frame?.layout !== 'folded';
   // Room opens send a new request; the page uses its click counter so filter changes don't count.

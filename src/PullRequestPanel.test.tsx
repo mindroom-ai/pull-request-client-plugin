@@ -4,6 +4,7 @@ import { act } from './testing/act';
 import type { PanelFrame } from '@mindroom/client-sdk/core';
 import { MindroomServerError } from '@mindroom/client-sdk/server';
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
+import { createClient } from 'matrix-js-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PullRequestRef } from './github';
 import plugin from './index';
@@ -14,7 +15,7 @@ import {
   testMatrixClient,
   writeTestState,
 } from './testing/matrixClient';
-import PullRequestPanel, { resetPullRequestTabs } from './PullRequestPanel';
+import PullRequestPanel from './PullRequestPanel';
 import { resetPullRequestActions } from './actions/usePullRequestActions';
 import { useShownPullRequest } from './shownPullRequest';
 import { THREAD_PULL_REQUEST_EVENT_TYPE } from './threadPullRequests';
@@ -184,7 +185,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   resetPullRequestActions();
-  resetPullRequestTabs();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   roomServer.current = undefined;
@@ -351,6 +351,41 @@ describe('PullRequestPanel', () => {
         .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     });
     expect(view.getByRole('tab', { name: 'Summary' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('remembers the tab across thread changes but not across signed-in accounts', async () => {
+    const request = { owner: 'fable-labs', repo: 'paper-kite', number: 200 };
+    fetchMock.mockImplementation(async (url) =>
+      respond(url.includes('/files') ? [] : pull({ user: { login: 'kite-author' } }))
+    );
+    const session = (userId: string) => {
+      const matrix = createClient({ baseUrl: 'https://example.org', userId });
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      return {
+        queryClient,
+        open: () =>
+          renderPluginComponent(
+            <QueryClientProvider client={queryClient}>
+              <PullRequestPanel roomId="!room:example.org" request={request} />
+            </QueryClientProvider>,
+            { id: 'pull-requests', plugin, client: matrix }
+          ),
+      };
+    };
+    const first = session('@kite-reader:example.org');
+    const opened = await first.open();
+    await click(await opened.findByRole('tab', { name: 'Code' }));
+    opened.unmount();
+
+    const returned = await first.open();
+    const code = await returned.findByRole('tab', { name: 'Code' });
+    expect(code.getAttribute('aria-selected')).toBe('true');
+    returned.unmount();
+    first.queryClient.clear();
+
+    const switched = await session('@kite-reviewer:example.org').open();
+    const summary = await switched.findByRole('tab', { name: 'Summary' });
+    expect(summary.getAttribute('aria-selected')).toBe('true');
   });
 
   it('loads the files only when the Code tab shows', async () => {
