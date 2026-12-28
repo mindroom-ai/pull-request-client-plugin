@@ -5,10 +5,12 @@ import { MessageSquare, Search } from 'lucide-react';
 import { usePanelFrame, usePluginTranslation, useRoomSidePanel } from '@mindroom/client-sdk/core';
 import { useRoomNavigate, useShownThread, useThreadTitle } from '@mindroom/client-sdk/room';
 import { IconTooltip, Menu, PopOut, TextField, useScreenSize } from '@mindroom/client-sdk/ui';
+import type { PullRequestRef } from './github';
+import { pullRequestPanelOptions } from './pullRequestSessions';
 import { pluginRootStyle } from './theme';
 import type { PullRequestLinkedThread } from './threadPullRequests';
 
-type NavigationOptions = { fromPanel?: boolean; close?: () => void };
+type NavigationOptions = { fromPanel?: PullRequestRef; close?: () => void };
 
 function useLinkedThreadNavigation({ fromPanel, close }: NavigationOptions) {
   const { navigateRoomThread } = useRoomNavigate();
@@ -26,10 +28,14 @@ function useLinkedThreadNavigation({ fromPanel, close }: NavigationOptions) {
     open(entry: PullRequestLinkedThread) {
       if (disabled(entry)) return;
       close?.();
-      const sameRoomPanel = fromPanel && entry.isCurrentRoom;
-      if (sameRoomPanel && mobile) panel?.close();
-      if (!current(entry)) navigateRoomThread(entry.roomId, entry.threadId);
-      if (sameRoomPanel && !mobile && frame?.layout === 'filled') frame.setLayout('beside');
+      if (fromPanel && entry.isCurrentRoom && mobile) panel?.close();
+      if (current(entry)) {
+        if (fromPanel && !mobile && frame?.layout === 'filled') frame.setLayout('beside');
+      } else if (fromPanel && !mobile) {
+        navigateRoomThread(entry.roomId, entry.threadId, pullRequestPanelOptions(fromPanel));
+      } else {
+        navigateRoomThread(entry.roomId, entry.threadId);
+      }
     },
   };
 }
@@ -170,14 +176,16 @@ function LinkedThreadList({ threads, chips, menu, ...options }: LinkedThreadsPro
 
 function SingleThreadButton({
   entry,
+  pullRequest,
   buttonRef,
 }: {
   entry: PullRequestLinkedThread;
+  pullRequest: PullRequestRef;
   buttonRef: RefObject<HTMLButtonElement | null>;
 }) {
   const t = usePluginTranslation('pull-requests');
   const title = useThreadTitle(entry.room, entry.threadId);
-  const navigation = useLinkedThreadNavigation({ fromPanel: true });
+  const navigation = useLinkedThreadNavigation({ fromPanel: pullRequest });
   return (
     <ThreadButton
       buttonRef={buttonRef}
@@ -233,7 +241,10 @@ function ThreadButton({
   );
 }
 
-export function PanelLinkedThreadsButton({ threads }: Pick<LinkedThreadsProps, 'threads'>) {
+export function PanelLinkedThreadsButton({
+  threads,
+  pullRequest,
+}: Pick<LinkedThreadsProps, 'threads'> & { pullRequest: PullRequestRef }) {
   const t = usePluginTranslation('pull-requests');
   const [anchor, setAnchor] = useState<RectCords>();
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -248,7 +259,9 @@ export function PanelLinkedThreadsButton({ threads }: Pick<LinkedThreadsProps, '
   const count = threads.length;
   const [onlyThread] = threads;
   if (!anchor && count === 1 && onlyThread)
-    return <SingleThreadButton entry={onlyThread} buttonRef={buttonRef} />;
+    return (
+      <SingleThreadButton entry={onlyThread} pullRequest={pullRequest} buttonRef={buttonRef} />
+    );
   if (!anchor && count === 0)
     return (
       <ThreadButton
@@ -311,7 +324,7 @@ export function PanelLinkedThreadsButton({ threads }: Pick<LinkedThreadsProps, '
                 className="mrpr-root mrpr-linked-menu"
                 style={pluginRootStyle()}
               >
-                <LinkedThreads threads={threads} fromPanel close={close} />
+                <LinkedThreads threads={threads} fromPanel={pullRequest} close={close} />
               </Menu>
             </FocusTrap>
           )

@@ -15,11 +15,13 @@ import {
 import { linkedRoom, type TestLink, type TestWorktree } from './testing/linkedRoom';
 import { githubServer } from './testing/mindroomServer';
 import { ThreadCardPullRequests } from './ThreadCardPullRequests';
+import { THREAD_PULL_REQUEST_EVENT_TYPE } from './threadPullRequests';
 import {
   addTestRoom,
   emptyMatrixClient,
   linkTestThread,
   testMatrixClient,
+  writeTestState,
 } from './testing/matrixClient';
 
 const ROOM_ID = '!room:example.org';
@@ -939,16 +941,30 @@ describe('ThreadCardPullRequests', () => {
     expect(chips(two).map((chip) => chip.textContent)).toEqual(['mindroom-chat#1']);
   });
 
-  it('opens the thread and the pull request in the side panel, and keeps the click from the card', async () => {
+  it('opens the PR in the destination thread and keeps the click from the card', async () => {
+    const room = addTestRoom(testMatrixClient(), ROOM_ID);
+    for (const number of [1, 2]) {
+      writeTestState(
+        room,
+        THREAD_PULL_REQUEST_EVENT_TYPE,
+        JSON.stringify([THREAD, `fable-labs/paper-kite#${number}`]),
+        {
+          url: `https://github.com/fable-labs/paper-kite/pull/${number}`,
+          set_at: '2026-11-15T10:00:00Z',
+        }
+      );
+    }
     const onParentClick = vi.fn();
-    const view = await show(roomWith([{ number: 1 }, { number: 2 }]), { onParentClick });
+    const view = await show(room, { onParentClick });
     await act(async () => chips(view)[1]!.click());
-    expect(page.navigateRoomThread).toHaveBeenCalledWith(ROOM_ID, THREAD);
-    expect(page.panel?.open).toHaveBeenCalledWith({
-      owner: 'mindroom-ai',
-      repo: 'mindroom-chat',
-      number: 2,
+    expect(page.navigateRoomThread).toHaveBeenCalledExactlyOnceWith(ROOM_ID, THREAD, {
+      sidePanel: {
+        pluginId: 'pull-requests',
+        panelId: 'pull-request',
+        request: { owner: 'fable-labs', repo: 'paper-kite', number: 2 },
+      },
     });
+    expect(page.panel?.open).not.toHaveBeenCalled();
     expect(onParentClick).not.toHaveBeenCalled();
   });
 

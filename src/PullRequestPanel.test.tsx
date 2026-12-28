@@ -12,10 +12,12 @@ import {
   emptyMatrixClient,
   linkTestThread,
   testMatrixClient,
+  writeTestState,
 } from './testing/matrixClient';
 import PullRequestPanel from './PullRequestPanel';
 import { resetPullRequestActions } from './actions/usePullRequestActions';
 import { useShownPullRequest } from './shownPullRequest';
+import { THREAD_PULL_REQUEST_EVENT_TYPE } from './threadPullRequests';
 import { githubServer } from './testing/mindroomServer';
 
 // The Code tab's diff libraries need a browser; the tab stands in as its file paths, what it was
@@ -3025,10 +3027,18 @@ describe('flat header controls', () => {
     panelControl.close = vi.fn();
     const matrix = testMatrixClient();
     const room = addTestRoom(matrix, '!room:example.org');
-    linkTestThread(room, '$discussion', 200);
+    const request = { owner: 'fable-labs', repo: 'paper-kite', number: 200 };
+    writeTestState(
+      room,
+      THREAD_PULL_REQUEST_EVENT_TYPE,
+      '["$discussion","fable-labs/paper-kite#200"]',
+      {
+        url: 'https://github.com/fable-labs/paper-kite/pull/200',
+      }
+    );
     const setLayout = vi.fn();
     const view = await showWithFrame(
-      REQUEST,
+      request,
       { label: 'Pull request', layout: 'filled', setLayout },
       matrix
     );
@@ -3042,8 +3052,10 @@ describe('flat header controls', () => {
     expect(trigger.closest('.mrpr-bar')).not.toBeNull();
     expect(trigger.closest('.mrpr-panel-body')).toBeNull();
     await click(trigger);
-    expect(navigate).toHaveBeenCalledExactlyOnceWith(room.roomId, '$discussion');
-    expect(setLayout).toHaveBeenCalledExactlyOnceWith('beside');
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(room.roomId, '$discussion', {
+      sidePanel: { pluginId: 'pull-requests', panelId: 'pull-request', request },
+    });
+    expect(setLayout).not.toHaveBeenCalled();
     expect(panelControl.close).not.toHaveBeenCalled();
     expect(view.getByRole('tab', { name: 'Code' }).getAttribute('aria-selected')).toBe('true');
     expect(view.getByTestId('code-mount')).toBe(code);

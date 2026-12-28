@@ -21,15 +21,13 @@ export const newestSessionFirst = (a: PullRequestSession, b: PullRequestSession)
   a.entry.roomId.localeCompare(b.entry.roomId) ||
   a.entry.threadId.localeCompare(b.entry.threadId);
 
+export const pullRequestPanelOptions = (request: PullRequestRef) => ({
+  sidePanel: { pluginId: 'pull-requests', panelId: 'pull-request', request },
+});
+
 export function useOpenPullRequestSession(request: PullRequestRef) {
   const { navigateRoomThread } = useRoomNavigate();
   const mobile = useScreenSize() === 'Mobile';
   return (roomId: string, threadId: string) =>
-    navigateRoomThread(
-      roomId,
-      threadId,
-      mobile
-        ? undefined
-        : { sidePanel: { pluginId: 'pull-requests', panelId: 'pull-request', request } }
-    );
+    navigateRoomThread(roomId, threadId, mobile ? undefined : pullRequestPanelOptions(request));
 }

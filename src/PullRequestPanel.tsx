@@ -529,7 +529,7 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
   const inPage = standalone !== undefined;
   const linkedThreads = usePullRequestLinkedThreads(inPage ? undefined : ref, roomId);
   const threadButton = !inPage && ref && (
-    <PanelLinkedThreadsButton key={pullRequestKey} threads={linkedThreads} />
+    <PanelLinkedThreadsButton key={pullRequestKey} threads={linkedThreads} pullRequest={ref} />
   );
   // The open thread's pull requests menu marks the item of the pull request the panel shows.
   useEffect(() => {
@@ -818,7 +818,7 @@ function Panel({ roomId, request, refreshTrigger, standalone }: PanelProps) {
                         <LinkedThreads
                           key={pullRequestKey}
                           threads={linkedThreads}
-                          fromPanel
+                          fromPanel={ref}
                           chips
                         />
                       )

@@ -15,6 +15,7 @@ import { useScreenSize } from '@mindroom/client-sdk/ui';
 import { BranchChip } from './BranchChip';
 import { pullRequestUrl, type PullRequestRef } from './github';
 import { PullRequestChip, useSettledVisibility } from './PullRequestChip';
+import { pullRequestPanelOptions } from './pullRequestSessions';
 import { answerOf, cardRefetch, usePullRequests } from './queries';
 import { pluginRootStyle } from './theme';
 import { orderPullRequests } from './ThreadPullRequestMenuRows';
@@ -102,8 +103,11 @@ function CardChips({
             panel
               ? (event: MouseEvent) => {
                   event.stopPropagation();
-                  navigateRoomThread(room.roomId, threadId);
-                  panel.open({ ...pullRequest });
+                  navigateRoomThread(
+                    room.roomId,
+                    threadId,
+                    pullRequestPanelOptions({ ...pullRequest })
+                  );
                 }
               : undefined
           }
