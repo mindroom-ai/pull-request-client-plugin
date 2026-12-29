@@ -939,16 +939,25 @@ describe('ThreadCardPullRequests', () => {
     expect(chips(two).map((chip) => chip.textContent)).toEqual(['mindroom-chat#1']);
   });
 
-  it('opens the thread and the pull request in the side panel, and keeps the click from the card', async () => {
+  it('opens the PR in the destination thread and keeps the click from the card', async () => {
+    const room = addTestRoom(testMatrixClient(), ROOM_ID);
+    for (const number of [1, 2]) {
+      linkTestThread(room, THREAD, number, {
+        repository: 'fable-labs/paper-kite',
+        setAt: '2026-11-15T10:00:00Z',
+      });
+    }
     const onParentClick = vi.fn();
-    const view = await show(roomWith([{ number: 1 }, { number: 2 }]), { onParentClick });
+    const view = await show(room, { onParentClick });
     await act(async () => chips(view)[1]!.click());
-    expect(page.navigateRoomThread).toHaveBeenCalledWith(ROOM_ID, THREAD);
-    expect(page.panel?.open).toHaveBeenCalledWith({
-      owner: 'mindroom-ai',
-      repo: 'mindroom-chat',
-      number: 2,
+    expect(page.navigateRoomThread).toHaveBeenCalledExactlyOnceWith(ROOM_ID, THREAD, {
+      sidePanel: {
+        pluginId: 'pull-requests',
+        panelId: 'pull-request',
+        request: { owner: 'fable-labs', repo: 'paper-kite', number: 2 },
+      },
     });
+    expect(page.panel?.open).not.toHaveBeenCalled();
     expect(onParentClick).not.toHaveBeenCalled();
   });
 

@@ -133,7 +133,7 @@ describe('PullRequestCard', () => {
       }
       await view.findByText('GitHub answered with status 403.');
       await click(linked);
-      expect(navigate).toHaveBeenCalledExactlyOnceWith(other.roomId, '$design');
+      expect(navigate).toHaveBeenCalledExactlyOnceWith(other.roomId, '$design', undefined);
       expect(close).toHaveBeenCalledBefore(navigate);
       expect(room.panel.open).not.toHaveBeenCalled();
     }

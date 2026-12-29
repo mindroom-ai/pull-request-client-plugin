@@ -4,6 +4,7 @@ import { act } from './testing/act';
 import type { PanelFrame } from '@mindroom/client-sdk/core';
 import { MindroomServerError } from '@mindroom/client-sdk/server';
 import { renderPluginComponent } from '@mindroom/client-sdk/testing';
+import { createClient } from 'matrix-js-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PullRequestRef } from './github';
 import plugin from './index';
@@ -175,16 +176,21 @@ const waitUntil = async (check: () => void) => {
 const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 const filesRequests = () => fetchMock.mock.calls.filter(([url]) => url.includes('/files'));
 
+const panelView = (queryClient: QueryClient, ...request: [] | [unknown]) => (
+  <QueryClientProvider client={queryClient}>
+    {request.length > 0 && <PullRequestPanel roomId="!room:example.org" request={request[0]} />}
+  </QueryClientProvider>
+);
+
 let client: QueryClient;
 const show = async (...args: [] | [unknown]) => {
   const request = args.length === 0 ? REQUEST : args[0];
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return renderPluginComponent(
-    <QueryClientProvider client={client}>
-      <PullRequestPanel roomId="!room:example.org" request={request} />
-    </QueryClientProvider>,
-    { id: 'pull-requests', plugin, client: emptyMatrixClient }
-  );
+  return renderPluginComponent(panelView(client, request), {
+    id: 'pull-requests',
+    plugin,
+    client: emptyMatrixClient,
+  });
 };
 
 beforeEach(() => {
@@ -366,6 +372,122 @@ describe('PullRequestPanel', () => {
         .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     });
     expect(view.getByRole('tab', { name: 'Summary' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('remembers the tab across thread changes but not across signed-in accounts', async () => {
+    const request = { owner: 'fable-labs', repo: 'paper-kite', number: 200 };
+    fetchMock.mockImplementation(async (url) =>
+      respond(url.includes('/files') ? [] : pull({ user: { login: 'kite-author' } }))
+    );
+    const session = (userId: string) => {
+      const matrix = createClient({ baseUrl: 'https://example.org', userId });
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      return {
+        queryClient,
+        open: () =>
+          renderPluginComponent(panelView(queryClient, request), {
+            id: 'pull-requests',
+            plugin,
+            client: matrix,
+          }),
+      };
+    };
+    const first = session('@kite-reader:example.org');
+    const opened = await first.open();
+    await click(await opened.findByRole('tab', { name: 'Code' }));
+    opened.unmount();
+
+    const returned = await first.open();
+    const code = await returned.findByRole('tab', { name: 'Code' });
+    expect(code.getAttribute('aria-selected')).toBe('true');
+    returned.unmount();
+    first.queryClient.clear();
+
+    const switched = await session('@kite-reviewer:example.org').open();
+    const summary = await switched.findByRole('tab', { name: 'Summary' });
+    expect(summary.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('restores Code when the same PR is reopened with different repository casing', async () => {
+    const request = { owner: 'Fable-Labs', repo: 'Paper-Kite', number: 200 };
+    fetchMock.mockImplementation(async (url) =>
+      respond(url.includes('/files') ? [] : pull({ user: { login: 'kite-author' } }))
+    );
+    const view = await show(request);
+    const code = await view.findByRole('tab', { name: 'Code' });
+    await click(code);
+    expect(code.getAttribute('aria-selected')).toBe('true');
+
+    view.rerender(panelView(client));
+    view.rerender(panelView(client, { ...request, owner: 'fable-labs', repo: 'paper-kite' }));
+    const restoredCode = await view.findByRole('tab', { name: 'Code' });
+    expect(restoredCode.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it.each(['page', 'side panel'])(
+    'does not carry the tab from the %s into the other view',
+    async (first) => {
+      const request = { owner: 'fable-labs', repo: 'paper-kite', number: 200 };
+      fetchMock.mockImplementation(async (url) =>
+        respond(url.includes('/files') ? [] : pull({ user: { login: 'kite-author' } }))
+      );
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const open = (onPage: boolean) =>
+        renderPluginComponent(
+          <QueryClientProvider client={client}>
+            <PullRequestPanel
+              roomId="!room:example.org"
+              request={request}
+              standalone={onPage ? { linkedSessions: null } : undefined}
+            />
+          </QueryClientProvider>,
+          { id: 'pull-requests', plugin, client: emptyMatrixClient }
+        );
+      const fromPage = first === 'page';
+      const initial = await open(fromPage);
+      const code = await initial.findByRole('tab', { name: 'Code' });
+      await click(code);
+      expect(code.getAttribute('aria-selected')).toBe('true');
+      initial.unmount();
+
+      const other = await open(!fromPage);
+      const summary = await other.findByRole('tab', { name: 'Summary' });
+      expect(summary.getAttribute('aria-selected')).toBe('true');
+    }
+  );
+
+  it('does not remember Code for an unreadable PR that never showed any tabs', async () => {
+    let readable = false;
+    fetchMock.mockImplementation(async (url) => {
+      if (url.endsWith('/pulls/2') && !readable) return respond({ message: 'Not Found' }, 404);
+      if (/\/pulls\/[12]$/.test(url)) {
+        return respond(pull({ user: { login: 'kite-author' } }));
+      }
+      return respond([]);
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = (number?: number) =>
+      number === undefined
+        ? panelView(client)
+        : panelView(client, { owner: 'fable-labs', repo: 'paper-kite', number });
+    const view = await renderPluginComponent(page(1), {
+      id: 'pull-requests',
+      plugin,
+      client: emptyMatrixClient,
+    });
+    const code = await view.findByRole('tab', { name: 'Code' });
+    await click(code);
+    expect(code.getAttribute('aria-selected')).toBe('true');
+
+    view.rerender(page(2));
+    await view.findByText(/GitHub did not find this pull request/);
+    expect(view.queryByRole('tablist')).toBeNull();
+    view.rerender(page());
+
+    readable = true;
+    view.rerender(page(2));
+    const summary = await view.findByRole('tab', { name: 'Summary' });
+    expect(summary.getAttribute('aria-selected')).toBe('true');
   });
 
   it('loads the files only when the Code tab shows', async () => {
@@ -951,6 +1073,62 @@ describe('PullRequestPanel', () => {
       expect((await view.findByTestId('code-commit')).textContent).toBe('abcdef1234');
       await click(view.getByRole('button', { name: 'Choose All commits' }));
       expect(view.getByTestId('code-commit').textContent).toBe('all');
+    });
+
+    it('restores Code for the same PR on remount and refreshes its reads only once', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const request = { owner: 'fable-labs', repo: 'paper-kite', number: 200 };
+      const file = { filename: 'src/kite.ts', status: 'modified', additions: 1, deletions: 1 };
+      const repo = { full_name: `${request.owner}/${request.repo}` };
+      const pr = withHead({
+        user: { login: 'kite-tester' },
+        head: { ref: 'feature', sha: SHA, repo },
+        base: { ref: 'main', repo },
+        mergeable: true,
+      });
+      serve(pr, { files: [file], commits: COMMITS });
+      roomServer.current = githubServer(fetchMock).server;
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const page = (number?: number) =>
+        number === undefined ? panelView(client) : panelView(client, { ...request, number });
+      const view = await renderPluginComponent(page(200), {
+        id: 'pull-requests',
+        plugin,
+        client: emptyMatrixClient,
+      });
+      await view.findByRole('heading', { name: 'Add pull request cards' });
+      await click(view.getByRole('tab', { name: 'Timeline' }));
+      await click(await view.findByRole('button', { name: 'View commit abcdef1' }));
+      await view.findByText('src/kite.ts');
+      expect(view.getByTestId('code-commit').textContent).toBe('abcdef1234');
+      view.rerender(page());
+      view.rerender(page(201));
+      await view.findByRole('heading', { name: 'Add pull request cards' });
+      expect(view.getByRole('tab', { name: 'Summary' }).getAttribute('aria-selected')).toBe('true');
+      view.rerender(page());
+
+      vi.setSystemTime(Date.now() + 16_000);
+      serve(
+        { ...pr, title: 'Refresh the kite' },
+        { files: [{ ...file, filename: 'src/updated-kite.ts' }], commits: COMMITS }
+      );
+      fetchMock.mockClear();
+      view.rerender(page(200));
+      expect(view.getByRole('tab', { name: 'Code' }).getAttribute('aria-selected')).toBe('true');
+      await view.findByRole('heading', { name: 'Refresh the kite' });
+      await view.findByText('src/updated-kite.ts');
+      expect(view.getByTestId('code-commit').textContent).toBe('all');
+      expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/pulls/200'))).toHaveLength(1);
+      expect(filesRequests()).toHaveLength(1);
+      expect(commitsRequests()).toHaveLength(1);
+
+      // Changing the request in the mounted panel keeps Code, now for this PR.
+      view.rerender(page(201));
+      await view.findByRole('link', { name: '#201' });
+      expect(view.getByRole('tab', { name: 'Code' }).getAttribute('aria-selected')).toBe('true');
+      view.rerender(page());
+      view.rerender(page(201));
+      expect(view.getByRole('tab', { name: 'Code' }).getAttribute('aria-selected')).toBe('true');
     });
 
     it('gives the Code tab the review threads and the commits, which it loads', async () => {
@@ -3018,19 +3196,13 @@ describe('flat header controls', () => {
     panelControl.close = undefined;
   });
 
-  const panelView = (request: unknown) => (
-    <QueryClientProvider client={client}>
-      <PullRequestPanel roomId="!room:example.org" request={request} />
-    </QueryClientProvider>
-  );
-
   const showWithFrame = async (
     request: unknown,
     frame?: PanelFrame,
     matrix = emptyMatrixClient
   ) => {
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    return renderPluginComponent(panelView(request), {
+    return renderPluginComponent(panelView(client, request), {
       id: 'pull-requests',
       plugin,
       client: matrix,
@@ -3129,13 +3301,13 @@ describe('flat header controls', () => {
     // With both PRs cached, Summary stays mounted while the request changes.
     const view = await showWithFrame(next, undefined, matrix);
     await view.findByRole('link', { name: '#201' });
-    view.rerender(panelView(REQUEST));
+    view.rerender(panelView(client, REQUEST));
     await view.findByRole('link', { name: '#200' });
     const filter = () =>
       view.getByRole('searchbox', { name: 'Filter 7 threads...' }) as HTMLInputElement;
     await type(filter(), 'diff');
     expect(filter().value).toBe('diff');
-    view.rerender(panelView(next));
+    view.rerender(panelView(client, next));
     expect(view.getByRole('link', { name: '#201' })).toBeTruthy();
     expect(filter().value).toBe('');
   });
@@ -3145,10 +3317,13 @@ describe('flat header controls', () => {
     panelControl.close = vi.fn();
     const matrix = testMatrixClient();
     const room = addTestRoom(matrix, '!room:example.org');
-    linkTestThread(room, '$discussion', 200);
+    const request = { owner: 'fable-labs', repo: 'paper-kite', number: 200 };
+    linkTestThread(room, '$discussion', request.number, {
+      repository: `${request.owner}/${request.repo}`,
+    });
     const setLayout = vi.fn();
     const view = await showWithFrame(
-      REQUEST,
+      request,
       { label: 'Pull request', layout: 'filled', setLayout },
       matrix
     );
@@ -3162,8 +3337,10 @@ describe('flat header controls', () => {
     expect(trigger.closest('.mrpr-bar')).not.toBeNull();
     expect(trigger.closest('.mrpr-panel-body')).toBeNull();
     await click(trigger);
-    expect(navigate).toHaveBeenCalledExactlyOnceWith(room.roomId, '$discussion');
-    expect(setLayout).toHaveBeenCalledExactlyOnceWith('beside');
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(room.roomId, '$discussion', {
+      sidePanel: { pluginId: 'pull-requests', panelId: 'pull-request', request },
+    });
+    expect(setLayout).not.toHaveBeenCalled();
     expect(panelControl.close).not.toHaveBeenCalled();
     expect(view.getByRole('tab', { name: 'Code' }).getAttribute('aria-selected')).toBe('true');
     expect(view.getByTestId('code-mount')).toBe(code);
