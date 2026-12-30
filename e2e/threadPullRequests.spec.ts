@@ -723,12 +723,15 @@ const writeLink = (root: string, pull: Pull, content?: Record<string, unknown>) 
 const writeWorktree = (root: string, content: Record<string, unknown>) =>
   sendStateEvent(HOMESERVER, lead.accessToken, roomId, WORKTREE_EVENT, root, content);
 
+const requireHomeserver = async () => {
+  if (await disposableHomeserverIsUp()) return;
+  const message = `No homeserver at ${HOMESERVER}`;
+  if (process.env.CI) throw new Error(message);
+  test.skip(true, message);
+};
+
 test.beforeAll(async () => {
-  if (!(await disposableHomeserverIsUp())) {
-    const message = `No homeserver at ${HOMESERVER}`;
-    if (process.env.CI) throw new Error(message);
-    test.skip(true, message);
-  }
+  await requireHomeserver();
   test.setTimeout(3 * 60_000);
   lead = await registerDisposableUser(`prchips_${RUN}`, PASSWORD);
   agent = await registerAgentAccount(HOMESERVER, 'builder');
@@ -755,6 +758,8 @@ test.beforeAll(async () => {
     for (const pull of thread.pulls) await writeLink(root, pull);
   }
 });
+
+test.beforeEach(requireHomeserver);
 
 // The page.
 
