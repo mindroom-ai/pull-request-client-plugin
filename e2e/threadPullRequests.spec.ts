@@ -1295,6 +1295,7 @@ test('Icicle Net keeps the footer and chart steady on long filename hover', asyn
   const file = chart.getByRole('button', { name: filename });
   const footer = distribution.locator('.mrpr-dist-foot');
   const legend = footer.getByText('+ grows', { exact: true });
+  const path = footer.getByText(filename, { exact: true });
   await page.mouse.move(0, 0);
   await file.scrollIntoViewIfNeeded();
   await expect(legend).toBeVisible();
@@ -1302,7 +1303,8 @@ test('Icicle Net keeps the footer and chart steady on long filename hover', asyn
   const chartBox = await chart.boundingBox();
 
   await file.hover();
-  await expect(footer.getByText(filename, { exact: true })).toBeVisible();
+  await expect(path).toBeVisible();
+  expect(await path.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   expect(await height(footer), 'footer height').toBe(footerHeight);
   expect(await chart.boundingBox(), 'chart bounds').toEqual(chartBox);
 
@@ -1310,6 +1312,22 @@ test('Icicle Net keeps the footer and chart steady on long filename hover', asyn
   await expect(legend).toBeVisible();
   expect(await height(footer), 'footer height after leaving').toBe(footerHeight);
   expect(await chart.boundingBox(), 'chart bounds after leaving').toEqual(chartBox);
+
+  const folder = chart.getByRole('button', { name: /^src\/session\/:/ });
+  await folder.focus();
+  await page.keyboard.press('Tab');
+  await expect(file).toBeFocused();
+  await expect(path).toHaveCSS('white-space', 'normal');
+  expect(await height(path)).toBeGreaterThan(await lineHeight(path));
+  expect(await path.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const focusedHeight = await height(footer);
+  const focusedChartBox = await chart.boundingBox();
+
+  await file.hover();
+  await folder.hover();
+  await expect(path).toBeVisible();
+  expect(await height(footer), 'footer height while keyboard focused').toBe(focusedHeight);
+  expect(await chart.boundingBox(), 'chart bounds while keyboard focused').toEqual(focusedChartBox);
   expect(unanswered).toEqual([]);
 });
 
