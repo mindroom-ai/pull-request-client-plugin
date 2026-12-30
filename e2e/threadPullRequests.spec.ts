@@ -1296,6 +1296,7 @@ test('Icicle Net keeps the footer and chart steady on long filename hover', asyn
   const footer = distribution.locator('.mrpr-dist-foot');
   const legend = footer.getByText('+ grows', { exact: true });
   const path = footer.getByText(filename, { exact: true });
+  const tooltip = page.getByRole('tooltip').filter({ hasText: filename });
   await page.mouse.move(0, 0);
   await file.scrollIntoViewIfNeeded();
   await expect(legend).toBeVisible();
@@ -1304,6 +1305,7 @@ test('Icicle Net keeps the footer and chart steady on long filename hover', asyn
 
   await file.hover();
   await expect(path).toBeVisible();
+  await expect(tooltip).toHaveCount(0);
   expect(await height(footer), 'footer height').toBe(footerHeight);
   expect(await chart.boundingBox(), 'chart bounds').toEqual(chartBox);
 
@@ -1319,11 +1321,20 @@ test('Icicle Net keeps the footer and chart steady on long filename hover', asyn
   const footerBeforeTab = await footer.boundingBox();
   await page.keyboard.press('Tab');
   await expect(file).toBeFocused();
-  await expect(path).toHaveCSS('white-space', 'normal');
-  expect(await height(path)).toBeGreaterThan(await lineHeight(path));
-  expect(await path.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toHaveText(filename);
+  expect(
+    await tooltip.evaluate(
+      (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
+    )
+  ).toBe(true);
+  const tile = (await file.boundingBox())!;
+  const tip = (await tooltip.boundingBox())!;
+  expect(tip.y + tip.height < tile.y || tile.y + tile.height < tip.y).toBe(true);
   expect(await chart.boundingBox(), 'chart bounds after Tab').toEqual(chartBeforeTab);
   expect(await footer.boundingBox(), 'footer bounds after Tab').toEqual(footerBeforeTab);
+  await file.blur();
+  await expect(tooltip).toHaveCount(0);
   expect(unanswered).toEqual([]);
 });
 
