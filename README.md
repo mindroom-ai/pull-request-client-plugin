@@ -139,17 +139,18 @@ Every fine-grained token automatically includes **Metadata: Read**. Grant these 
 <details>
 <summary><b>Development, tests &amp; screenshots</b></summary>
 
-Link a local `mindroom-chat` checkout with installed `node_modules` at `.mindroom-chat` (git-ignored):
+Link a local MindRoom Chat checkout with its dependencies installed at `.mindroom-chat` (git-ignored), then install the plugin's dependencies:
 
 ```bash
 ln -s /path/to/mindroom-chat .mindroom-chat
+npm ci
 ```
 
 Typecheck and Prettier formatting check (matching `.github/workflows/ci.yml`, from this repository):
 
 ```bash
 npm run typecheck
-.mindroom-chat/node_modules/.bin/prettier --check src e2e README.md package.json tsconfig.json
+.mindroom-chat/node_modules/.bin/prettier --check src e2e README.md package.json tsconfig.json .github/workflows/ci.yml
 ```
 
 Unit tests (from `.mindroom-chat`):
@@ -159,13 +160,22 @@ export MINDROOM_CLIENT_PLUGINS=/abs/path/to/pull-request-client-plugin
 MINDROOM_CLIENT_PLUGIN_TESTS_ONLY=1 npx vitest run "$MINDROOM_CLIENT_PLUGINS/src"
 ```
 
-Playwright end-to-end tests and screenshot capture (from `.mindroom-chat`, using synthetic stubbed GitHub API responses):
+Run the browser tests from `.mindroom-chat` using [Chat's plugin preview harness](https://github.com/mindroom-ai/mindroom-chat/blob/main/docs/development.md#a-client-plugin-in-its-own-repository).
+The harness needs Docker with Compose and Chromium.
+Outside Nix, run `npx playwright install chromium` from `.mindroom-chat` to install Playwright's Chromium.
+The project name is the physical plugin checkout's directory name, which can differ from the repository name in a worktree or from a symlink's name.
+Choose an unused `e2e-slot`; the harness starts a disposable Matrix homeserver, and the tests stub GitHub.
 
 ```bash
-E2E_PLUGIN_DIRS=/abs/path/to/pull-request-client-plugin \
-MINDROOM_CLIENT_PLUGINS=/abs/path/to/pull-request-client-plugin \
-MRPR_SHOTS=/abs/path/to/shots-out \
-  just e2e-slot 3 --preview npx playwright test --project=pull-request-client-plugin
+plugin_dir=/absolute/path/to/your/plugin-checkout
+plugin_dir=$(cd "$plugin_dir" && pwd -P) &&
+  cd "$plugin_dir/.mindroom-chat" &&
+  E2E_PLUGIN_DIRS="$plugin_dir" MINDROOM_CLIENT_PLUGINS="$plugin_dir" \
+    bash scripts/e2e-slot.sh 3 --preview npx playwright test --project="${plugin_dir##*/}" --grep @pr-panel-smoke
 ```
+
+Drop `--grep @pr-panel-smoke` to run the full suite.
+Set `MRPR_SHOTS` to an absolute output directory if needed.
+The plugin is an ES module so Playwright can load Chat's shared ESM helpers without converting their imports to CommonJS.
 
 </details>

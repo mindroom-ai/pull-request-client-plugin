@@ -1,4 +1,4 @@
-# Every push to main and every pull request: the plugin's unit tests, type check and formatting
+# Every push to main and every pull request: the plugin's unit, type, formatting and browser checks
 # against MindRoom Chat's main, the app whose releases build this plugin in.
 name: CI
 
@@ -40,6 +40,7 @@ jobs:
         working-directory: .mindroom-chat
         run: npm ci
       - name: Install the plugin's dependencies
+        id: plugin-install
         run: npm ci
       # Each check runs even when one before it failed, so one run reports all of them.
       - name: Unit tests
@@ -54,4 +55,14 @@ jobs:
         run: npm run typecheck
       - name: Formatting
         if: ${{ !cancelled() }}
-        run: .mindroom-chat/node_modules/.bin/prettier --check src e2e README.md package.json tsconfig.json
+        run: .mindroom-chat/node_modules/.bin/prettier --check src e2e README.md package.json tsconfig.json .github/workflows/ci.yml
+      - name: Browser smoke (chip to PR panel)
+        if: ${{ !cancelled() && steps.plugin-install.outcome == 'success' }}
+        working-directory: .mindroom-chat
+        env:
+          E2E_PLUGIN_DIRS: ${{ github.workspace }}
+          MINDROOM_CLIENT_PLUGINS: ${{ github.workspace }}
+        # The preview harness builds the plugin into Chat and starts its disposable Matrix server.
+        run: |
+          npx playwright install chromium
+          bash scripts/e2e-slot.sh 0 --preview npx playwright test --project="${E2E_PLUGIN_DIRS##*/}" --grep @pr-panel-smoke
