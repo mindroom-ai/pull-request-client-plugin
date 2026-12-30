@@ -161,14 +161,17 @@ MINDROOM_CLIENT_PLUGIN_TESTS_ONLY=1 npx vitest run "$MINDROOM_CLIENT_PLUGINS/src
 ```
 
 Run the browser tests from `.mindroom-chat` using [Chat's plugin preview harness](https://github.com/mindroom-ai/mindroom-chat/blob/main/docs/development.md#a-client-plugin-in-its-own-repository).
-The project name is the plugin checkout's directory name, which can differ from the repository name in a worktree.
+The harness needs Docker with Compose and Chromium.
+Outside Nix, run `npx playwright install chromium` from `.mindroom-chat` to install Playwright's Chromium.
+The project name is the physical plugin checkout's directory name, which can differ from the repository name in a worktree or from a symlink's name.
 Choose an unused `e2e-slot`; the harness starts a disposable Matrix homeserver, and the tests stub GitHub.
 
 ```bash
 plugin_dir=/absolute/path/to/your/plugin-checkout
-cd "$plugin_dir/.mindroom-chat"
-E2E_PLUGIN_DIRS="$plugin_dir" MINDROOM_CLIENT_PLUGINS="$plugin_dir" \
-  just e2e-slot 3 --preview npx playwright test --project="${plugin_dir##*/}" --grep @pr-panel-smoke
+plugin_dir=$(cd "$plugin_dir" && pwd -P) &&
+  cd "$plugin_dir/.mindroom-chat" &&
+  E2E_PLUGIN_DIRS="$plugin_dir" MINDROOM_CLIENT_PLUGINS="$plugin_dir" \
+    just e2e-slot 3 --preview npx playwright test --project="${plugin_dir##*/}" --grep @pr-panel-smoke
 ```
 
 Drop `--grep @pr-panel-smoke` to run the full suite.
