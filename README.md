@@ -171,7 +171,7 @@ plugin_dir=/absolute/path/to/your/plugin-checkout
 plugin_dir=$(cd "$plugin_dir" && pwd -P) &&
   cd "$plugin_dir/.mindroom-chat" &&
   E2E_PLUGIN_DIRS="$plugin_dir" MINDROOM_CLIENT_PLUGINS="$plugin_dir" \
-    just e2e-slot 3 --preview npx playwright test --project="${plugin_dir##*/}" --grep @pr-panel-smoke
+    bash scripts/e2e-slot.sh 3 --preview npx playwright test --project="${plugin_dir##*/}" --grep @pr-panel-smoke
 ```
 
 Drop `--grep @pr-panel-smoke` to run the full suite.
