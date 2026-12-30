@@ -1273,6 +1273,92 @@ const lineHeight = (locator: Locator) => styleSize(locator, 'lineHeight');
 const height = (locator: Locator) =>
   locator.evaluate((element) => Math.round(element.getBoundingClientRect().height * 100) / 100);
 
+test('Icicle Net keeps the footer and chart steady on long filename hover', async ({ page }) => {
+  test.setTimeout(3 * 60_000);
+  const unanswered = await stubGitHub(page);
+  const pull = PULLS.sessionStore;
+  const filename = `src/session/${'reconcile-stale-session-'.repeat(8)}worker.ts`;
+  const lines = [
+    '+export const retryDelaysMs = [',
+    ...Array.from({ length: 100 }, (_, index) => `+  ${(index + 1) * 100},`),
+    '+];',
+  ];
+  const patch = [`@@ -0,0 +1,${lines.length} @@`, ...lines].join('\n');
+  await page.route(
+    (url) => url.hostname === 'api.github.com' && url.pathname === `${pullPath(pull)}/files`,
+    (route) =>
+      route.fulfill({
+        headers: CORS,
+        json: [{ filename, status: 'added', additions: lines.length, deletions: 0, patch }],
+      })
+  );
+  await openRoom(page);
+  await cardChips(page, roots.sessions, pull).click();
+  const pr = panel(page);
+  await pr.getByRole('tab', { name: 'Code' }).click();
+  await pr.getByRole('button', { name: 'Line distribution' }).click();
+  const distribution = pr.getByRole('region', { name: 'Line distribution' });
+  await distribution.getByRole('button', { name: 'Icicle', exact: true }).click();
+  await distribution.getByRole('button', { name: 'Net', exact: true }).click();
+
+  const chart = distribution.getByRole('group', { name: 'Line distribution' });
+  const file = chart.getByRole('button', { name: filename });
+  const footer = distribution.locator('.mrpr-dist-foot');
+  const legend = footer.getByText('+ grows', { exact: true });
+  const path = footer.getByText(filename, { exact: true });
+  const tooltip = page.getByRole('tooltip').filter({ hasText: filename });
+  await page.mouse.move(0, 0);
+  await file.scrollIntoViewIfNeeded();
+  await expect(legend).toBeVisible();
+  const footerHeight = await height(footer);
+  const chartBox = await chart.boundingBox();
+
+  await file.hover();
+  await expect(path).toBeVisible();
+  await expect(tooltip).toHaveCount(0);
+  expect(await height(footer), 'footer height').toBe(footerHeight);
+  expect(await chart.boundingBox(), 'chart bounds').toEqual(chartBox);
+
+  await page.mouse.move(0, 0);
+  await expect(legend).toBeVisible();
+  expect(await height(footer), 'footer height after leaving').toBe(footerHeight);
+  expect(await chart.boundingBox(), 'chart bounds after leaving').toEqual(chartBox);
+
+  const folder = chart.getByRole('button', { name: /^src\/session\/:/ });
+  await folder.focus();
+  await file.scrollIntoViewIfNeeded();
+  const chartBeforeTab = await chart.boundingBox();
+  const footerBeforeTab = await footer.boundingBox();
+  await page.keyboard.press('Tab');
+  await expect(file).toBeFocused();
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toHaveText(filename);
+  expect(
+    await tooltip.evaluate(
+      (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
+    )
+  ).toBe(true);
+  const tile = (await file.boundingBox())!;
+  const tip = (await tooltip.boundingBox())!;
+  expect(tip.y + tip.height < tile.y || tile.y + tile.height < tip.y).toBe(true);
+  expect(await chart.boundingBox(), 'chart bounds after Tab').toEqual(chartBeforeTab);
+  expect(await footer.boundingBox(), 'footer bounds after Tab').toEqual(footerBeforeTab);
+
+  const diffs = pr.locator('.mrpr-diff-view');
+  const top = await diffs.evaluate((el) => el.scrollTop);
+  await diffs.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
+  await expect(file).not.toBeInViewport();
+  await expect(file).toBeFocused();
+  await expect(tooltip).toBeHidden();
+
+  await diffs.evaluate((el, top) => el.scrollTo({ top, behavior: 'instant' }), top);
+  await expect(file).toBeInViewport();
+  await expect(tooltip).toBeVisible();
+  await file.blur();
+  await expect(tooltip).toHaveCount(0);
+  expect(unanswered).toEqual([]);
+});
+
 test("Page Zoom scales the panel's text, its diffs and its file tree", async ({ page }) => {
   test.setTimeout(5 * 60_000);
   const unanswered = await stubGitHub(page);

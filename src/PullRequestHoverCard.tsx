@@ -1,7 +1,6 @@
 // The card a pull request chip shows while a mouse rests on it: the pull request at a glance. It
 // only reads: it holds no control and takes no pointer, since a card's chip sits in a button.
-import { useEffect, useLayoutEffect, useState } from 'react';
-import { config, Portal, useTooltipContainer } from 'folds';
+import { useEffect, useState } from 'react';
 import { usePluginTranslation } from '@mindroom/client-sdk/core';
 import { TriangleAlert } from 'lucide-react';
 import {
@@ -13,7 +12,8 @@ import {
 } from './detail/detail.logic';
 import type { PullRequest, PullRequestCheck, PullRequestRef } from './github';
 import { useGitHubErrorMessage } from './GitHubErrorState';
-import { hoverCardPlacement, splitOverflow } from './hoverCard.logic';
+import { splitOverflow } from './hoverCard.logic';
+import { PlacedTooltip } from './PlacedTooltip';
 import {
   PullRequestActorLabel,
   PullRequestDiffStat,
@@ -25,8 +25,6 @@ import {
   resolvePullRequestState,
 } from './presentation';
 import { useReviews } from './queries';
-import { rootFontSize } from './rootFontSize';
-import { pluginRootStyle } from './theme';
 import { useGitHubAccess } from './token';
 import { usePullRequestLinkedThreads } from './threadPullRequests';
 
@@ -90,50 +88,6 @@ export function useHoverCard(trigger: HTMLElement | null): boolean {
   return open;
 }
 
-/**
- * Keeps `card` by its chip (`anchor`) and on screen: placed before the first paint, and again when
- * its width changes (as on a page zoom), the page scrolls or the window resizes. Its height takes
- * no part: the card grows away from its chip, and its cap comes from the room beside the chip.
- */
-function usePlacement(anchor: HTMLElement, card: HTMLElement | null) {
-  useLayoutEffect(() => {
-    if (!card) return undefined;
-    const place = () => {
-      // Sized in rem, so the gap and the margin follow the page's zoom.
-      const rem = rootFontSize();
-      const { width, height } = card.getBoundingClientRect();
-      const placement = hoverCardPlacement({
-        anchor: anchor.getBoundingClientRect(),
-        card: { width, height },
-        viewport: { width: window.innerWidth, height: window.innerHeight },
-        gap: 0.25 * rem,
-        margin: 0.5 * rem,
-        rightToLeft: getComputedStyle(anchor).direction === 'rtl',
-      });
-      // The edge it is not held by stays unset: set too, it would stretch the card to the chip.
-      const px = (value: number | undefined) => (value === undefined ? '' : `${value}px`);
-      Object.assign(card.style, {
-        top: px(placement.top),
-        bottom: px(placement.bottom),
-        left: px(placement.left),
-        maxHeight: px(placement.maxHeight),
-        visibility: 'visible',
-      });
-    };
-    place();
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(place);
-    observer?.observe(card);
-    const scroll = { capture: true, passive: true };
-    window.addEventListener('scroll', place, scroll);
-    window.addEventListener('resize', place);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('scroll', place, scroll);
-      window.removeEventListener('resize', place);
-    };
-  }, [anchor, card]);
-}
-
 export function PullRequestHoverCard({
   id,
   anchor,
@@ -158,53 +112,36 @@ export function PullRequestHoverCard({
   opensPanel: boolean;
 }) {
   const t = usePluginTranslation('pull-requests');
-  const [card, setCard] = useState<HTMLDivElement | null>(null);
-  usePlacement(anchor, card);
   const count = usePullRequestLinkedThreads(pullRequest, roomId).length;
   const state = pr && resolvePullRequestState(pr);
   return (
-    <Portal container={useTooltipContainer()}>
-      <div
-        ref={setCard}
-        id={id}
-        role="tooltip"
-        className="mrpr-root mrpr-hover"
-        style={{
-          ...pluginRootStyle(),
-          zIndex: config.zIndex.Max,
-          boxShadow: config.shadow.E200,
-          borderRadius: config.radii.R400,
-        }}
-      >
-        <div className="mrpr-hover-head">
-          <span className="mrpr-truncate">{`${pullRequest.owner}/${pullRequest.repo} #${pullRequest.number}`}</span>
-          {state ? (
-            <span className="mrpr-state">
-              <state.Icon aria-hidden className={`mrpr-icon ${state.toneClassName}`} />
-              {t(`state.${state.key}`)}
-            </span>
-          ) : null}
-          {pr?.autoMerge ? (
-            <span className="mrpr-badge mrpr-badge-outline">
-              {t('badge.autoMerge', { method: pr.autoMerge.method })}
-            </span>
-          ) : null}
-        </div>
-        {pr ? (
-          <Details pullRequest={pullRequest} pr={pr} checks={checks} />
-        ) : error ? (
-          <ErrorLine error={error} />
-        ) : (
-          <p className="mrpr-status">{t('loading')}</p>
-        )}
-        {count > 0 && (
-          <p className="mrpr-hover-hint mrpr-truncate">
-            {t('linkedThreads.linkedFrom', { count })}
-          </p>
-        )}
-        {opensPanel ? <p className="mrpr-hover-hint">{t('hoverCard.openInPanel')}</p> : null}
+    <PlacedTooltip anchor={anchor} id={id}>
+      <div className="mrpr-hover-head">
+        <span className="mrpr-truncate">{`${pullRequest.owner}/${pullRequest.repo} #${pullRequest.number}`}</span>
+        {state ? (
+          <span className="mrpr-state">
+            <state.Icon aria-hidden className={`mrpr-icon ${state.toneClassName}`} />
+            {t(`state.${state.key}`)}
+          </span>
+        ) : null}
+        {pr?.autoMerge ? (
+          <span className="mrpr-badge mrpr-badge-outline">
+            {t('badge.autoMerge', { method: pr.autoMerge.method })}
+          </span>
+        ) : null}
       </div>
-    </Portal>
+      {pr ? (
+        <Details pullRequest={pullRequest} pr={pr} checks={checks} />
+      ) : error ? (
+        <ErrorLine error={error} />
+      ) : (
+        <p className="mrpr-status">{t('loading')}</p>
+      )}
+      {count > 0 && (
+        <p className="mrpr-hover-hint mrpr-truncate">{t('linkedThreads.linkedFrom', { count })}</p>
+      )}
+      {opensPanel ? <p className="mrpr-hover-hint">{t('hoverCard.openInPanel')}</p> : null}
+    </PlacedTooltip>
   );
 }
 

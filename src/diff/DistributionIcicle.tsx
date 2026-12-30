@@ -1,7 +1,15 @@
 // Dynamic-depth SVG Icicle flamegraph for Line Distribution: responsive page-zoomed viewBox,
 // hover/focus inspect summary, opaque kind fills, and keyboard-accessible interactive nodes.
 import { usePluginTranslation } from '@mindroom/client-sdk/core';
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+} from 'react';
+import { PlacedTooltip } from '../PlacedTooltip';
 import { useLanguage } from '../presentation';
 import { useRootFontSize } from '../rootFontSize';
 import {
@@ -39,9 +47,11 @@ export function DistributionIcicle(props: DistributionViewProps) {
   );
   const boxRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(ICICLE_DEFAULT_WIDTH);
-  const [inspectedState, setInspectedState] = useState<{ scope: string; path: string } | null>(
-    null
-  );
+  const [inspectedState, setInspectedState] = useState<{
+    scope: string;
+    path: string;
+    keyboardAnchor?: SVGGElement;
+  } | null>(null);
   const rootFontSize = useRootFontSize();
   const zoom = rootFontSize / 16;
   const rowHeight = Math.round(ICICLE_ROW_HEIGHT * zoom);
@@ -84,6 +94,7 @@ export function DistributionIcicle(props: DistributionViewProps) {
     inspectedPath === null
       ? null
       : (rects.find((r) => r.node.path === inspectedPath)?.node ?? null);
+  const keyboardAnchor = inspectedState?.keyboardAnchor;
 
   if (!hasRects) {
     return (
@@ -159,7 +170,12 @@ export function DistributionIcicle(props: DistributionViewProps) {
                   tabIndex: 0,
                   'aria-label': label,
                   onClick: activate,
-                  onFocus: () => setInspectedState({ scope: dirPrefix, path: node.path }),
+                  onFocus: ({ currentTarget: anchor }: FocusEvent<SVGGElement>) =>
+                    setInspectedState({
+                      scope: dirPrefix,
+                      path: node.path,
+                      keyboardAnchor: anchor.matches(':focus-visible') ? anchor : undefined,
+                    }),
                   onBlur: clearInspect,
                   onKeyDown: (event: KeyboardEvent<SVGGElement>) => {
                     if (event.key === 'Enter' || event.key === ' ') {
@@ -217,40 +233,46 @@ export function DistributionIcicle(props: DistributionViewProps) {
         </svg>
       </div>
 
-      <div className="mrpr-dist-foot">
-        {inspected ? (
-          <span className="mrpr-dist-icicle-inspect mrpr-tabular">
-            <span className="mrpr-dist-icicle-inspect-path">
-              {inspected.path || t('code.distribution.allFiles')}
-            </span>
-            {isNet ? (
-              <span className={inspectedNetClass}>
-                {t('code.distribution.netCount', { net: formatSigned(inspectedDelta, fmt) })}
-              </span>
-            ) : null}
-            <span className="mrpr-added">+{fmt.format(inspected.additions)}</span>
-            {metric !== 'additions' && inspected.deletions > 0 ? (
-              <span className="mrpr-removed">-{fmt.format(inspected.deletions)}</span>
-            ) : null}
-            <span>{formatShare(inspected.value, scopeTotal)}</span>
-            <span>{t('code.fileCount', { count: inspected.files })}</span>
-          </span>
-        ) : (
-          <>
-            <span>{t('code.distribution.icicleHint')}</span>
-            {isNet ? (
-              <span className="mrpr-dist-net-legend mrpr-shrink-0">
-                <span aria-hidden className="mrpr-dist-swatch" data-net="added" />
-                <span>{t('code.distribution.netGrows')}</span>
-                <span aria-hidden className="mrpr-dist-swatch" data-net="removed" />
-                <span>{t('code.distribution.netShrinks')}</span>
-              </span>
-            ) : (
-              <span className="mrpr-shrink-0">{t('code.distribution.colorByKind')}</span>
-            )}
-          </>
-        )}
+      <div
+        className={`mrpr-dist-foot mrpr-dist-icicle-foot${inspected ? ' mrpr-dist-icicle-inspect' : ''}`}
+      >
+        <span className="mrpr-truncate">
+          {inspected
+            ? inspected.path || t('code.distribution.allFiles')
+            : t('code.distribution.icicleHint')}
+        </span>
+        <span className="mrpr-dist-icicle-foot-meta mrpr-tabular">
+          {inspected ? (
+            <>
+              {isNet ? (
+                <span className={inspectedNetClass}>
+                  {t('code.distribution.netCount', { net: formatSigned(inspectedDelta, fmt) })}
+                </span>
+              ) : null}
+              <span className="mrpr-added">+{fmt.format(inspected.additions)}</span>
+              {metric !== 'additions' && inspected.deletions > 0 ? (
+                <span className="mrpr-removed">-{fmt.format(inspected.deletions)}</span>
+              ) : null}
+              <span>{formatShare(inspected.value, scopeTotal)}</span>
+              <span>{t('code.fileCount', { count: inspected.files })}</span>
+            </>
+          ) : isNet ? (
+            <>
+              <span aria-hidden className="mrpr-dist-swatch" data-net="added" />
+              <span>{t('code.distribution.netGrows')}</span>
+              <span aria-hidden className="mrpr-dist-swatch" data-net="removed" />
+              <span>{t('code.distribution.netShrinks')}</span>
+            </>
+          ) : (
+            t('code.distribution.colorByKind')
+          )}
+        </span>
       </div>
+      {inspected && keyboardAnchor?.isConnected && (
+        <PlacedTooltip anchor={keyboardAnchor} className="mrpr-icicle-path-tooltip">
+          {inspected.path}
+        </PlacedTooltip>
+      )}
     </>
   );
 }
