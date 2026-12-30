@@ -138,9 +138,7 @@ export function PullRequestHoverCard({
         <p className="mrpr-status">{t('loading')}</p>
       )}
       {count > 0 && (
-        <p className="mrpr-hover-hint mrpr-truncate">
-          {t('linkedThreads.linkedFrom', { count })}
-        </p>
+        <p className="mrpr-hover-hint mrpr-truncate">{t('linkedThreads.linkedFrom', { count })}</p>
       )}
       {opensPanel ? <p className="mrpr-hover-hint">{t('hoverCard.openInPanel')}</p> : null}
     </PlacedTooltip>

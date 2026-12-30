@@ -31,16 +31,27 @@ function usePlacement(anchor: Element, card: HTMLElement | null) {
         bottom: px(placement.bottom),
         left: px(placement.left),
         maxHeight: px(placement.maxHeight),
-        visibility: 'visible',
       });
     };
     place();
+    // Show the initial placement without waiting for an observer report.
+    card.style.visibility = 'visible';
+    const intersection =
+      typeof IntersectionObserver === 'undefined'
+        ? undefined
+        : new IntersectionObserver((entries) => {
+            const entry = entries.at(-1);
+            if (entry) card.style.visibility = entry.isIntersecting ? 'visible' : 'hidden';
+          });
+    intersection?.observe(anchor);
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(place);
     observer?.observe(card);
     const scroll = { capture: true, passive: true };
     window.addEventListener('scroll', place, scroll);
     window.addEventListener('resize', place);
     return () => {
+      intersection?.disconnect();
+      intersection?.takeRecords?.();
       observer?.disconnect();
       window.removeEventListener('scroll', place, scroll);
       window.removeEventListener('resize', place);

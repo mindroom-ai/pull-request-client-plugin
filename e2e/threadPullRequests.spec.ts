@@ -1278,9 +1278,19 @@ test('Icicle Net keeps the footer and chart steady on long filename hover', asyn
   const unanswered = await stubGitHub(page);
   const pull = PULLS.sessionStore;
   const filename = `src/session/${'reconcile-stale-session-'.repeat(8)}worker.ts`;
+  const lines = [
+    '+export const retryDelaysMs = [',
+    ...Array.from({ length: 100 }, (_, index) => `+  ${(index + 1) * 100},`),
+    '+];',
+  ];
+  const patch = [`@@ -0,0 +1,${lines.length} @@`, ...lines].join('\n');
   await page.route(
     (url) => url.hostname === 'api.github.com' && url.pathname === `${pullPath(pull)}/files`,
-    (route) => route.fulfill({ headers: CORS, json: [{ ...ZOOM_FILE, filename }] })
+    (route) =>
+      route.fulfill({
+        headers: CORS,
+        json: [{ filename, status: 'added', additions: lines.length, deletions: 0, patch }],
+      })
   );
   await openRoom(page);
   await cardChips(page, roots.sessions, pull).click();
@@ -1333,6 +1343,17 @@ test('Icicle Net keeps the footer and chart steady on long filename hover', asyn
   expect(tip.y + tip.height < tile.y || tile.y + tile.height < tip.y).toBe(true);
   expect(await chart.boundingBox(), 'chart bounds after Tab').toEqual(chartBeforeTab);
   expect(await footer.boundingBox(), 'footer bounds after Tab').toEqual(footerBeforeTab);
+
+  const diffs = pr.locator('.mrpr-diff-view');
+  const top = await diffs.evaluate((el) => el.scrollTop);
+  await diffs.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
+  await expect(file).not.toBeInViewport();
+  await expect(file).toBeFocused();
+  await expect(tooltip).toBeHidden();
+
+  await diffs.evaluate((el, top) => el.scrollTo({ top, behavior: 'instant' }), top);
+  await expect(file).toBeInViewport();
+  await expect(tooltip).toBeVisible();
   await file.blur();
   await expect(tooltip).toHaveCount(0);
   expect(unanswered).toEqual([]);
