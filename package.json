@@ -4,6 +4,7 @@
   "private": true,
   "description": "A MindRoom Chat client plugin: GitHub pull request cards and a side panel with the changed files and their diffs, ported from T3 Code.",
   "license": "MIT",
+  "type": "module",
   "mindroomClientPlugin": {
     "id": "pull-requests",
     "apiVersion": 85,

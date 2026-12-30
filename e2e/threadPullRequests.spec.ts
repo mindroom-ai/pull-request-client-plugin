@@ -724,7 +724,11 @@ const writeWorktree = (root: string, content: Record<string, unknown>) =>
   sendStateEvent(HOMESERVER, lead.accessToken, roomId, WORKTREE_EVENT, root, content);
 
 test.beforeAll(async () => {
-  if (!(await disposableHomeserverIsUp())) return;
+  if (!(await disposableHomeserverIsUp())) {
+    const message = `No homeserver at ${HOMESERVER}`;
+    if (process.env.CI) throw new Error(message);
+    test.skip(true, message);
+  }
   test.setTimeout(3 * 60_000);
   lead = await registerDisposableUser(`prchips_${RUN}`, PASSWORD);
   agent = await registerAgentAccount(HOMESERVER, 'builder');
@@ -750,10 +754,6 @@ test.beforeAll(async () => {
     }
     for (const pull of thread.pulls) await writeLink(root, pull);
   }
-});
-
-test.beforeEach(async () => {
-  test.skip(!(await disposableHomeserverIsUp()), `No homeserver at ${HOMESERVER}`);
 });
 
 // The page.
@@ -890,7 +890,7 @@ test("each thread's card shows the chips of its pull requests", async ({ page })
   expect(warnings).toEqual([]);
 });
 
-test("a chip on a card opens the thread and its pull request; the banner's menu switches between them", async ({
+test("a chip on a card opens the thread and its pull request; the banner's menu switches between them @pr-panel-smoke", async ({
   page,
 }) => {
   test.setTimeout(4 * 60_000);
@@ -906,6 +906,7 @@ test("a chip on a card opens the thread and its pull request; the banner's menu 
   await expect(panel(page).locator('.mrpr-panel-title')).toHaveText(sessionStore.title, {
     timeout: 30_000,
   });
+  await expect(panel(page)).toBeVisible();
   const commentHead = panel(page)
     .locator('.mrpr-comment-card')
     .filter({ hasText: PULLS.sessionStore.comment.body })
