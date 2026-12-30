@@ -1273,6 +1273,46 @@ const lineHeight = (locator: Locator) => styleSize(locator, 'lineHeight');
 const height = (locator: Locator) =>
   locator.evaluate((element) => Math.round(element.getBoundingClientRect().height * 100) / 100);
 
+test('Icicle Net keeps the footer and chart steady on long filename hover', async ({ page }) => {
+  test.setTimeout(3 * 60_000);
+  const unanswered = await stubGitHub(page);
+  const pull = PULLS.sessionStore;
+  const filename = `src/session/${'reconcile-stale-session-'.repeat(8)}worker.ts`;
+  await page.route(
+    (url) => url.hostname === 'api.github.com' && url.pathname === `${pullPath(pull)}/files`,
+    (route) => route.fulfill({ headers: CORS, json: [{ ...ZOOM_FILE, filename }] })
+  );
+  await openRoom(page);
+  await cardChips(page, roots.sessions, pull).click();
+  const pr = panel(page);
+  await pr.getByRole('tab', { name: 'Code' }).click();
+  await pr.getByRole('button', { name: 'Line distribution' }).click();
+  const distribution = pr.getByRole('region', { name: 'Line distribution' });
+  await distribution.getByRole('button', { name: 'Icicle', exact: true }).click();
+  await distribution.getByRole('button', { name: 'Net', exact: true }).click();
+
+  const chart = distribution.getByRole('group', { name: 'Line distribution' });
+  const file = chart.getByRole('button', { name: filename });
+  const footer = distribution.locator('.mrpr-dist-foot');
+  const legend = footer.getByText('+ grows', { exact: true });
+  await page.mouse.move(0, 0);
+  await file.scrollIntoViewIfNeeded();
+  await expect(legend).toBeVisible();
+  const footerHeight = await height(footer);
+  const chartBox = await chart.boundingBox();
+
+  await file.hover();
+  await expect(footer.getByText(filename, { exact: true })).toBeVisible();
+  expect(await height(footer), 'footer height').toBe(footerHeight);
+  expect(await chart.boundingBox(), 'chart bounds').toEqual(chartBox);
+
+  await page.mouse.move(0, 0);
+  await expect(legend).toBeVisible();
+  expect(await height(footer), 'footer height after leaving').toBe(footerHeight);
+  expect(await chart.boundingBox(), 'chart bounds after leaving').toEqual(chartBox);
+  expect(unanswered).toEqual([]);
+});
+
 test("Page Zoom scales the panel's text, its diffs and its file tree", async ({ page }) => {
   test.setTimeout(5 * 60_000);
   const unanswered = await stubGitHub(page);

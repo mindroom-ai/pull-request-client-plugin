@@ -217,39 +217,40 @@ export function DistributionIcicle(props: DistributionViewProps) {
         </svg>
       </div>
 
-      <div className="mrpr-dist-foot">
-        {inspected ? (
-          <span className="mrpr-dist-icicle-inspect mrpr-tabular">
-            <span className="mrpr-dist-icicle-inspect-path">
-              {inspected.path || t('code.distribution.allFiles')}
-            </span>
-            {isNet ? (
-              <span className={inspectedNetClass}>
-                {t('code.distribution.netCount', { net: formatSigned(inspectedDelta, fmt) })}
-              </span>
-            ) : null}
-            <span className="mrpr-added">+{fmt.format(inspected.additions)}</span>
-            {metric !== 'additions' && inspected.deletions > 0 ? (
-              <span className="mrpr-removed">-{fmt.format(inspected.deletions)}</span>
-            ) : null}
-            <span>{formatShare(inspected.value, scopeTotal)}</span>
-            <span>{t('code.fileCount', { count: inspected.files })}</span>
-          </span>
-        ) : (
-          <>
-            <span>{t('code.distribution.icicleHint')}</span>
-            {isNet ? (
-              <span className="mrpr-dist-net-legend mrpr-shrink-0">
-                <span aria-hidden className="mrpr-dist-swatch" data-net="added" />
-                <span>{t('code.distribution.netGrows')}</span>
-                <span aria-hidden className="mrpr-dist-swatch" data-net="removed" />
-                <span>{t('code.distribution.netShrinks')}</span>
-              </span>
-            ) : (
-              <span className="mrpr-shrink-0">{t('code.distribution.colorByKind')}</span>
-            )}
-          </>
-        )}
+      <div
+        className={`mrpr-dist-foot mrpr-dist-icicle-foot${inspected ? ' mrpr-dist-icicle-inspect' : ''}`}
+      >
+        <span className="mrpr-truncate">
+          {inspected
+            ? inspected.path || t('code.distribution.allFiles')
+            : t('code.distribution.icicleHint')}
+        </span>
+        <span className="mrpr-dist-icicle-foot-meta mrpr-tabular">
+          {inspected ? (
+            <>
+              {isNet ? (
+                <span className={inspectedNetClass}>
+                  {t('code.distribution.netCount', { net: formatSigned(inspectedDelta, fmt) })}
+                </span>
+              ) : null}
+              <span className="mrpr-added">+{fmt.format(inspected.additions)}</span>
+              {metric !== 'additions' && inspected.deletions > 0 ? (
+                <span className="mrpr-removed">-{fmt.format(inspected.deletions)}</span>
+              ) : null}
+              <span>{formatShare(inspected.value, scopeTotal)}</span>
+              <span>{t('code.fileCount', { count: inspected.files })}</span>
+            </>
+          ) : isNet ? (
+            <>
+              <span aria-hidden className="mrpr-dist-swatch" data-net="added" />
+              <span>{t('code.distribution.netGrows')}</span>
+              <span aria-hidden className="mrpr-dist-swatch" data-net="removed" />
+              <span>{t('code.distribution.netShrinks')}</span>
+            </>
+          ) : (
+            t('code.distribution.colorByKind')
+          )}
+        </span>
       </div>
     </>
   );

@@ -3132,12 +3132,8 @@ button.mrpr-thread-menu-item[aria-current='true'] .mrpr-details-title {
   fill: var(--pr-kind-on-fill);
 }
 
-.mrpr-dist-net-legend {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3125rem;
-}
 .mrpr-dist-swatch {
+  flex: none;
   inline-size: 0.5625rem;
   block-size: 0.5625rem;
   border-radius: 0.125rem;
@@ -3158,19 +3154,36 @@ button.mrpr-thread-menu-item[aria-current='true'] .mrpr-details-title {
   font-size: 0.6875rem;
 }
 
-.mrpr-dist-icicle-inspect {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem;
-  min-inline-size: 0;
+.mrpr-dist-icicle-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  line-height: 1rem;
 }
 
-.mrpr-dist-icicle-inspect-path {
+.mrpr-dist-icicle-inspect > .mrpr-truncate {
   color: var(--pr-fg);
   font-family: var(--pr-font-mono);
   font-weight: 600;
-  overflow-wrap: anywhere;
+}
+
+.mrpr-dist-icicle-foot-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  min-inline-size: 0;
+  /* Reserve room for a thin scrollbar so unusually wide totals remain readable without reflow. */
+  block-size: 1.5rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  white-space: nowrap;
+}
+
+@container (max-width: 24rem) {
+  .mrpr-dist-icicle-foot {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.125rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
