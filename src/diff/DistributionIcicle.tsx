@@ -97,10 +97,6 @@ export function DistributionIcicle(props: DistributionViewProps) {
   const inspectedDelta = inspected ? inspected.additions - inspected.deletions : 0;
   const inspectedNetClass =
     inspectedDelta > 0 ? 'mrpr-added' : inspectedDelta < 0 ? 'mrpr-removed' : 'mrpr-dist-net-zero';
-  const inspectWithPointer = (update: () => void) => {
-    // A moving pointer must not replace or clear a wrapped keyboard inspection.
-    if (!boxRef.current?.querySelector(':focus-visible')) update();
-  };
 
   return (
     <>
@@ -138,7 +134,6 @@ export function DistributionIcicle(props: DistributionViewProps) {
               if (node.file) onSelectFile(node.file.path);
               else onDirPrefixChange(node.path);
             };
-            const inspect = () => setInspectedState({ scope: dirPrefix, path: node.path });
             const clearInspect = () =>
               setInspectedState((cur) => (cur?.path === node.path ? null : cur));
             const labelClass = isNeutral
@@ -164,11 +159,9 @@ export function DistributionIcicle(props: DistributionViewProps) {
                   tabIndex: 0,
                   'aria-label': label,
                   onClick: activate,
-                  onFocus: inspect,
+                  onFocus: () => setInspectedState({ scope: dirPrefix, path: node.path }),
                   onBlur: clearInspect,
                   onKeyDown: (event: KeyboardEvent<SVGGElement>) => {
-                    // Keyboard input can reveal focus on a node that already had pointer focus.
-                    if (inspected !== node) inspect();
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
                       activate();
@@ -183,8 +176,8 @@ export function DistributionIcicle(props: DistributionViewProps) {
                   interactive ? 'mrpr-dist-icicle-node is-interactive' : 'mrpr-dist-icicle-node'
                 }
                 data-net={netTone}
-                onMouseEnter={() => inspectWithPointer(inspect)}
-                onMouseLeave={() => inspectWithPointer(clearInspect)}
+                onMouseEnter={() => setInspectedState({ scope: dirPrefix, path: node.path })}
+                onMouseLeave={clearInspect}
                 {...interactiveProps}
               >
                 <title>{label}</title>
@@ -227,10 +220,12 @@ export function DistributionIcicle(props: DistributionViewProps) {
       <div
         className={`mrpr-dist-foot mrpr-dist-icicle-foot${inspected ? ' mrpr-dist-icicle-inspect' : ''}`}
       >
-        <span className="mrpr-truncate">
-          {inspected
-            ? inspected.path || t('code.distribution.allFiles')
-            : t('code.distribution.icicleHint')}
+        <span className="mrpr-dist-icicle-foot-label">
+          <span className="mrpr-truncate">
+            {inspected
+              ? inspected.path || t('code.distribution.allFiles')
+              : t('code.distribution.icicleHint')}
+          </span>
         </span>
         <span className="mrpr-dist-icicle-foot-meta mrpr-tabular">
           {inspected ? (

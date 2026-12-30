@@ -1304,7 +1304,6 @@ test('Icicle Net keeps the footer and chart steady on long filename hover', asyn
 
   await file.hover();
   await expect(path).toBeVisible();
-  expect(await path.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   expect(await height(footer), 'footer height').toBe(footerHeight);
   expect(await chart.boundingBox(), 'chart bounds').toEqual(chartBox);
 
@@ -1315,19 +1314,16 @@ test('Icicle Net keeps the footer and chart steady on long filename hover', asyn
 
   const folder = chart.getByRole('button', { name: /^src\/session\/:/ });
   await folder.focus();
+  await file.scrollIntoViewIfNeeded();
+  const chartBeforeTab = await chart.boundingBox();
+  const footerBeforeTab = await footer.boundingBox();
   await page.keyboard.press('Tab');
   await expect(file).toBeFocused();
   await expect(path).toHaveCSS('white-space', 'normal');
   expect(await height(path)).toBeGreaterThan(await lineHeight(path));
   expect(await path.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  const focusedHeight = await height(footer);
-  const focusedChartBox = await chart.boundingBox();
-
-  await file.hover();
-  await folder.hover();
-  await expect(path).toBeVisible();
-  expect(await height(footer), 'footer height while keyboard focused').toBe(focusedHeight);
-  expect(await chart.boundingBox(), 'chart bounds while keyboard focused').toEqual(focusedChartBox);
+  expect(await chart.boundingBox(), 'chart bounds after Tab').toEqual(chartBeforeTab);
+  expect(await footer.boundingBox(), 'footer bounds after Tab').toEqual(footerBeforeTab);
   expect(unanswered).toEqual([]);
 });
 

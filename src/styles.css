@@ -3161,14 +3161,28 @@ button.mrpr-thread-menu-item[aria-current='true'] .mrpr-details-title {
   line-height: 1rem;
 }
 
-.mrpr-dist-icicle-inspect > .mrpr-truncate {
+.mrpr-dist-icicle-foot-label {
+  position: relative;
+  min-block-size: 1rem;
+}
+
+.mrpr-dist-icicle-foot-label > .mrpr-truncate {
+  display: block;
+}
+
+.mrpr-dist-icicle-inspect .mrpr-truncate {
   color: var(--pr-fg);
   font-family: var(--pr-font-mono);
   font-weight: 600;
 }
 
-.mrpr-dist-icicle-box:has(:focus-visible) + .mrpr-dist-icicle-inspect > .mrpr-truncate {
-  grid-column: 1 / -1;
+.mrpr-dist-icicle-box:has(:focus-visible) + .mrpr-dist-icicle-inspect .mrpr-truncate {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  inset-block-end: 0;
+  background: var(--pr-surface);
+  pointer-events: none;
   white-space: normal;
   overflow-wrap: anywhere;
 }
