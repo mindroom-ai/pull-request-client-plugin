@@ -1,4 +1,12 @@
-import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePluginTranslation, useRoomSidePanel } from '@mindroom/client-sdk/core';
 import { TextField } from '@mindroom/client-sdk/ui';
@@ -109,20 +117,33 @@ function PullRequestMenuItem({
   panel,
   current,
   onClose,
+  onFocusedRemoval,
   children,
 }: {
   pullRequest: PullRequestRef;
   panel: ReturnType<typeof useRoomSidePanel>;
   current: PullRequestRef | undefined;
   onClose: () => void;
+  onFocusedRemoval: (url: string) => void;
   children: ReactNode;
 }) {
+  const url = pullRequestUrl(pullRequest);
+  const rowRef = useCallback(
+    (row: HTMLAnchorElement | HTMLButtonElement | null) => {
+      if (!row) return;
+      return () => {
+        if (row.ownerDocument.activeElement === row) onFocusedRemoval(url);
+      };
+    },
+    [onFocusedRemoval, url]
+  );
   if (!panel) {
     return (
       <a
+        ref={rowRef}
         role="menuitem"
         className="mrpr-thread-menu-item"
-        href={pullRequestUrl(pullRequest)}
+        href={url}
         target="_blank"
         rel="noreferrer"
         onClick={onClose}
@@ -133,6 +154,7 @@ function PullRequestMenuItem({
   }
   return (
     <button
+      ref={rowRef}
       type="button"
       role="menuitem"
       className="mrpr-thread-menu-item"
@@ -209,6 +231,26 @@ export function ThreadPullRequestMenuRows({
   const visibleClosed = closedExpanded ? closed : [];
   const visibleMerged = mergedExpanded ? merged : [];
   const displayed = [...others, ...visibleClosed, ...visibleMerged];
+  const closedButton = useRef<HTMLButtonElement>(null);
+  const removedFocus = useRef<string | undefined>(undefined);
+  const rememberFocusedRemoval = useCallback((url: string) => {
+    removedFocus.current = url;
+  }, []);
+  // The row's ref cleanup sees focus before removal; the disclosure exists by layout.
+  useLayoutEffect(() => {
+    const url = removedFocus.current;
+    removedFocus.current = undefined;
+    const button = closedButton.current;
+    if (
+      url &&
+      button &&
+      !closedExpanded &&
+      button.ownerDocument.activeElement === button.ownerDocument.body &&
+      closed.some(({ ref }) => pullRequestUrl(ref) === url)
+    ) {
+      button.focus();
+    }
+  });
   const rows = (items: typeof matches) =>
     items.map(({ ref }) => (
       <PullRequestMenuItem
@@ -217,6 +259,7 @@ export function ThreadPullRequestMenuRows({
         panel={panel}
         current={current}
         onClose={onClose}
+        onFocusedRemoval={rememberFocusedRemoval}
       >
         <PullRequestDetails pullRequest={ref} worktreeBranch={worktree?.branch} refetch={refetch} />
       </PullRequestMenuItem>
@@ -230,6 +273,7 @@ export function ThreadPullRequestMenuRows({
     count > 0 && (
       <button
         key={state}
+        ref={state === 'closed' ? closedButton : undefined}
         type="button"
         role="menuitem"
         className="mrpr-button"

@@ -1906,47 +1906,58 @@ test('a menu item keeps the focus when a later answer moves it', async ({ page }
   expect(warnings).toEqual([]);
 });
 
-test('a loading menu item keeps the focus when it moves into the expanded Closed group', async ({
-  page,
-}) => {
-  test.setTimeout(4 * 60_000);
-  const unanswered = await stubGitHub(page);
-  const { avatarCache } = PULLS;
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route(`https://api.github.com${pullPath(avatarCache)}`, async (route) => {
-    if (route.request().method() !== 'GET') return route.fallback();
-    await held;
-    await route.fulfill({
-      headers: CORS,
-      json: apiPull({ ...avatarCache, state: 'closed', updated: 43 }),
+for (const expanded of [true, false]) {
+  const group = expanded ? 'expanded' : 'collapsed';
+  test(`a loading menu item leaves focus in the menu when it moves into the ${group} Closed group`, async ({
+    page,
+  }) => {
+    test.setTimeout(4 * 60_000);
+    const unanswered = await stubGitHub(page);
+    const { avatarCache } = PULLS;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
     });
-  });
-  await openRoom(page);
-  await openProgram(page);
-  const items = await openPrMenu(page);
-  const closed = prMenu(page).getByRole('menuitem', { name: /^Closed \(/ });
-  await expect(closed).toHaveText(`Closed (${CLOSED_COUNT})`);
-  await closed.focus();
-  await page.keyboard.press('Enter');
-  await expect(closed).toHaveAttribute('aria-expanded', 'true');
+    await page.route(`https://api.github.com${pullPath(avatarCache)}`, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await held;
+      await route.fulfill({
+        headers: CORS,
+        json: apiPull({ ...avatarCache, state: 'closed', updated: 43 }),
+      });
+    });
+    await openRoom(page);
+    await openProgram(page);
+    const items = await openPrMenu(page);
+    const closed = prMenu(page).getByRole('menuitem', { name: /^Closed \(/ });
+    await expect(closed).toHaveText(`Closed (${CLOSED_COUNT})`);
+    if (expanded) {
+      await closed.focus();
+      await page.keyboard.press('Enter');
+    }
+    await expect(closed).toHaveAttribute('aria-expanded', String(expanded));
 
-  const waiting = items.filter({ hasText: `${avatarCache.repo} #${avatarCache.number}` });
-  await expect(waiting).not.toContainText(avatarCache.title);
-  await waiting.focus();
-  await expect(waiting).toBeFocused();
-  release();
-  await expect(closed).toHaveText(`Closed (${CLOSED_COUNT + 1})`, { timeout: 30_000 });
-  await expect(items.last()).toContainText(avatarCache.title);
-  await expect(waiting).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  await expect(
-    prMenu(page).getByRole('menuitem', { name: `Merged (${MERGED_COUNT})` })
-  ).toBeFocused();
-  expect(unanswered).toEqual([]);
-});
+    const waiting = items.filter({ hasText: `${avatarCache.repo} #${avatarCache.number}` });
+    await expect(waiting).not.toContainText(avatarCache.title);
+    await waiting.focus();
+    await expect(waiting).toBeFocused();
+    release();
+    await expect(closed).toHaveText(`Closed (${CLOSED_COUNT + 1})`, { timeout: 30_000 });
+    await expect(closed).toHaveAttribute('aria-expanded', String(expanded));
+    if (expanded) {
+      await expect(waiting).toContainText(avatarCache.title);
+      await expect(waiting).toBeFocused();
+    } else {
+      await expect(waiting).toHaveCount(0);
+      await expect(closed).toBeFocused();
+    }
+    await page.keyboard.press('ArrowDown');
+    await expect(
+      prMenu(page).getByRole('menuitem', { name: `Merged (${MERGED_COUNT})` })
+    ).toBeFocused();
+    expect(unanswered).toEqual([]);
+  });
+}
 
 test("on a phone the open thread's pull requests menu fits the window and opens the panel", async ({
   browser,
