@@ -651,6 +651,31 @@ describe('ThreadPullRequestsButton', () => {
     }
   );
 
+  it('focuses the first closed PR when a refresh removes the focused Closed disclosure', async () => {
+    withToken();
+    serve({ 1: pull('open'), 2: pull('closed') });
+    const { view } = await show(Array.from({ length: 7 }, (_, i) => ({ number: i + 1 })));
+    await openMenu(view);
+    const disclosure = await view.findByRole('menuitem', { name: 'Closed (1)' });
+    disclosure.focus();
+    expect(document.activeElement).toBe(disclosure);
+
+    const ref = { owner: 'mindroom-ai', repo: 'mindroom-chat', number: 1 };
+    serve({ 1: pull('closed') }, 1);
+    await act(async () => {
+      const refresh = client.invalidateQueries({ queryKey: pullRequestKey(ref) });
+      await vi.waitFor(() =>
+        expect(pullRequestRequests().filter(([url]) => url.endsWith('/pulls/1'))).toHaveLength(2)
+      );
+      held.release();
+      await refresh;
+    });
+    const firstClosed = await view.findByRole('menuitem', { name: /^mindroom-chat #1/ });
+    expect(disclosure.isConnected).toBe(false);
+    expect(firstClosed.textContent).toContain('Closed');
+    expect(document.activeElement).toBe(firstClosed);
+  });
+
   it('marks the row of the pull request the open panel shows, in any letter case', async () => {
     page.panel = { isOpen: true, open: vi.fn() };
     setShownPullRequest(ROOM_ID, { owner: 'MindRoom-AI', repo: 'MindRoom-Chat', number: 2 });
