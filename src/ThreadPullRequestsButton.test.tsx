@@ -653,7 +653,7 @@ describe('ThreadPullRequestsButton', () => {
 
   it('focuses the first closed PR when a refresh removes the focused Closed disclosure', async () => {
     withToken();
-    serve({ 1: pull('open'), 2: pull('closed') });
+    serve({ 1: pull('open'), 2: pull('closed'), 3: pull('merged') });
     const { view } = await show(Array.from({ length: 7 }, (_, i) => ({ number: i + 1 })));
     await openMenu(view);
     const disclosure = await view.findByRole('menuitem', { name: 'Closed (1)' });
@@ -674,6 +674,8 @@ describe('ThreadPullRequestsButton', () => {
     expect(disclosure.isConnected).toBe(false);
     expect(firstClosed.textContent).toContain('Closed');
     expect(document.activeElement).toBe(firstClosed);
+    const merged = await view.findByRole('menuitem', { name: 'Merged (1)' });
+    expect(merged.ariaExpanded).toBe('false');
   });
 
   it('marks the row of the pull request the open panel shows, in any letter case', async () => {

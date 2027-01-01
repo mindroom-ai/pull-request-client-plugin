@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePluginTranslation, useRoomSidePanel } from '@mindroom/client-sdk/core';
 import { TextField } from '@mindroom/client-sdk/ui';
@@ -108,71 +100,6 @@ export function orderPullRequests<T>(
     .map(({ ref }) => ref);
 }
 
-function useFocusRemovalRef(key: string, onFocusedRemoval: (key: string) => void) {
-  return useCallback(
-    (item: HTMLElement | null) => {
-      if (!item) return;
-      return () => {
-        if (item.ownerDocument.activeElement === item) onFocusedRemoval(key);
-      };
-    },
-    [key, onFocusedRemoval]
-  );
-}
-
-/**
- * One pull request row in a menu: opens the room side panel when available (marking the currently
- * shown pull request with `aria-current`), or falls back to an external GitHub link.
- */
-function PullRequestMenuItem({
-  pullRequest,
-  panel,
-  current,
-  onClose,
-  onFocusedRemoval,
-  children,
-}: {
-  pullRequest: PullRequestRef;
-  panel: ReturnType<typeof useRoomSidePanel>;
-  current: PullRequestRef | undefined;
-  onClose: () => void;
-  onFocusedRemoval: (url: string) => void;
-  children: ReactNode;
-}) {
-  const url = pullRequestUrl(pullRequest);
-  const rowRef = useFocusRemovalRef(url, onFocusedRemoval);
-  if (!panel) {
-    return (
-      <a
-        ref={rowRef}
-        role="menuitem"
-        className="mrpr-thread-menu-item"
-        href={url}
-        target="_blank"
-        rel="noreferrer"
-        onClick={onClose}
-      >
-        {children}
-      </a>
-    );
-  }
-  return (
-    <button
-      ref={rowRef}
-      type="button"
-      role="menuitem"
-      className="mrpr-thread-menu-item"
-      aria-current={current && samePullRequest(current, pullRequest) ? 'true' : undefined}
-      onClick={() => {
-        onClose();
-        panel.open({ ...pullRequest });
-      }}
-    >
-      {children}
-    </button>
-  );
-}
-
 /** The menu's PRs scroll independently of its filter and worktree. */
 export function ThreadPullRequestMenuRows({
   pullRequests,
@@ -235,38 +162,59 @@ export function ThreadPullRequestMenuRows({
   const visibleClosed = closedExpanded ? closed : [];
   const visibleMerged = mergedExpanded ? merged : [];
   const displayed = [...others, ...visibleClosed, ...visibleMerged];
-  const menuContent = useRef<HTMLDivElement>(null);
-  const removedFocus = useRef<string | undefined>(undefined);
-  const rememberFocusedRemoval = useCallback((key: string) => {
-    removedFocus.current = key;
+  const menuRows = useRef<HTMLDivElement>(null);
+  const removedFocusKey = useRef<string | undefined>(undefined);
+  const itemRef = useCallback((item: HTMLElement | null) => {
+    if (!item) return;
+    return () => {
+      if (item.ownerDocument.activeElement === item) removedFocusKey.current = item.dataset.menuKey;
+    };
   }, []);
-  const closedRef = useFocusRemovalRef('closed', rememberFocusedRemoval);
-  // Ref cleanup sees focus before removal; by layout we can focus the item that replaced it.
+  // Ref cleanup sees focus before removal; by layout we can focus the replacement.
   useLayoutEffect(() => {
-    const key = removedFocus.current;
-    removedFocus.current = undefined;
-    const menu = menuContent.current;
+    const key = removedFocusKey.current;
+    removedFocusKey.current = undefined;
+    const menu = menuRows.current;
     if (!key || !menu || menu.ownerDocument.activeElement !== menu.ownerDocument.body) return;
     if (key === 'closed' && !closed.length) {
-      // With no open or draft PRs, the now-unfolded closed rows come first.
+      // When the disclosure disappears, use the first enabled item in the list.
       menu.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
     } else if (!closedExpanded && closed.some(({ ref }) => pullRequestUrl(ref) === key)) {
-      menu.querySelector<HTMLButtonElement>('[data-closed-disclosure]')?.focus();
+      // Only hand off a PR that folded into Closed, not one that was merged or unlinked.
+      menu.querySelector<HTMLButtonElement>('[data-menu-key="closed"]')?.focus();
     }
   });
   const rows = (items: typeof matches) =>
-    items.map(({ ref }) => (
-      <PullRequestMenuItem
-        key={pullRequestUrl(ref)}
-        pullRequest={ref}
-        panel={panel}
-        current={current}
-        onClose={onClose}
-        onFocusedRemoval={rememberFocusedRemoval}
-      >
+    items.map(({ ref }) => {
+      const url = pullRequestUrl(ref);
+      const itemProps = {
+        ref: itemRef,
+        role: 'menuitem' as const,
+        className: 'mrpr-thread-menu-item',
+        'data-menu-key': url,
+      };
+      const details = (
         <PullRequestDetails pullRequest={ref} worktreeBranch={worktree?.branch} refetch={refetch} />
-      </PullRequestMenuItem>
-    ));
+      );
+      return panel ? (
+        <button
+          key={url}
+          {...itemProps}
+          type="button"
+          aria-current={current && samePullRequest(current, ref) ? 'true' : undefined}
+          onClick={() => {
+            onClose();
+            panel.open({ ...ref });
+          }}
+        >
+          {details}
+        </button>
+      ) : (
+        <a key={url} {...itemProps} href={url} target="_blank" rel="noreferrer" onClick={onClose}>
+          {details}
+        </a>
+      );
+    });
   const disclosure = (
     state: 'closed' | 'merged',
     count: number,
@@ -276,8 +224,8 @@ export function ThreadPullRequestMenuRows({
     count > 0 && (
       <button
         key={state}
-        ref={state === 'closed' ? closedRef : undefined}
-        data-closed-disclosure={state === 'closed' ? '' : undefined}
+        ref={state === 'closed' ? itemRef : undefined}
+        data-menu-key={state}
         type="button"
         role="menuitem"
         className="mrpr-button"
@@ -290,7 +238,7 @@ export function ThreadPullRequestMenuRows({
     );
   const placeholder = t('threadPullRequests.filter', { count: pullRequests.length });
   return (
-    <div ref={menuContent} className="mrpr-root mrpr-details" style={pluginRootStyle()}>
+    <div className="mrpr-root mrpr-details" style={pluginRootStyle()}>
       {scaled && (
         <div className="mrpr-compact-search">
           <TextField
@@ -304,7 +252,7 @@ export function ThreadPullRequestMenuRows({
           />
         </div>
       )}
-      <div className="mrpr-thread-menu-rows">
+      <div ref={menuRows} className="mrpr-thread-menu-rows">
         {/* Keep PRs as keyed siblings so a late answer can move a visible row without remounting it. */}
         {[
           ...rows(others),
