@@ -178,6 +178,7 @@ export function ThreadPullRequestMenuRows({
   });
   useEffect(() => refresh(), [key, pending, queryClient, urls, via]);
   const [search, setSearch] = useState('');
+  const [showClosed, setShowClosed] = useState(false);
   const [showMerged, setShowMerged] = useState(false);
   const scaled = pullRequests.length > 6;
   const filter = scaled ? search.trim().toLowerCase() : '';
@@ -192,15 +193,24 @@ export function ThreadPullRequestMenuRows({
           .includes(filter)
       )
     : ordered;
-  const merged =
-    scaled && matches.some(({ answer }) => answer?.state !== 'merged')
-      ? matches.filter(({ answer }) => answer?.state === 'merged')
-      : [];
-  const others = merged.length
-    ? matches.filter(({ answer }) => answer?.state !== 'merged')
-    : matches;
-  const expanded = showMerged || Boolean(filter);
-  const displayed = expanded ? matches : others;
+  const foldClosed = scaled && matches.some(({ answer }) => answer?.state === 'open');
+  const foldMerged = scaled && matches.some(({ answer }) => answer?.state !== 'merged');
+  const closed: typeof matches = [];
+  const merged: typeof matches = [];
+  const others: typeof matches = [];
+  for (const item of matches) {
+    if (foldClosed && item.answer?.state === 'closed') closed.push(item);
+    else if (foldMerged && item.answer?.state === 'merged') merged.push(item);
+    else others.push(item);
+  }
+  const filtering = Boolean(filter);
+  const closedExpanded = showClosed || filtering;
+  const mergedExpanded = showMerged || filtering;
+  const displayed = [
+    ...others,
+    ...(closedExpanded ? closed : []),
+    ...(mergedExpanded ? merged : []),
+  ];
   const rows = (items: typeof matches) =>
     items.map(({ ref }) => (
       <PullRequestMenuItem
@@ -213,6 +223,27 @@ export function ThreadPullRequestMenuRows({
         <PullRequestDetails pullRequest={ref} worktreeBranch={worktree?.branch} refetch={refetch} />
       </PullRequestMenuItem>
     ));
+  const disclosure = (
+    state: 'closed' | 'merged',
+    items: typeof matches,
+    expanded: boolean,
+    toggle: () => void
+  ) =>
+    items.length > 0 && (
+      <>
+        <button
+          type="button"
+          role="menuitem"
+          className="mrpr-button"
+          aria-expanded={expanded}
+          disabled={filtering}
+          onClick={toggle}
+        >
+          {t(`threadPullRequests.${state}`, { count: items.length })}
+        </button>
+        {expanded && rows(items)}
+      </>
+    );
   const placeholder = t('threadPullRequests.filter', { count: pullRequests.length });
   return (
     <div className="mrpr-root mrpr-details" style={pluginRootStyle()}>
@@ -231,21 +262,8 @@ export function ThreadPullRequestMenuRows({
       )}
       <div className="mrpr-thread-menu-rows">
         {rows(others)}
-        {merged.length > 0 && (
-          <>
-            <button
-              type="button"
-              role="menuitem"
-              className="mrpr-button"
-              aria-expanded={expanded}
-              disabled={Boolean(filter)}
-              onClick={() => setShowMerged(!showMerged)}
-            >
-              {t('threadPullRequests.merged', { count: merged.length })}
-            </button>
-            {expanded && rows(merged)}
-          </>
-        )}
+        {disclosure('closed', closed, closedExpanded, () => setShowClosed((show) => !show))}
+        {disclosure('merged', merged, mergedExpanded, () => setShowMerged((show) => !show))}
         {!matches.length && filter && (
           <p className="mrpr-status">{t('threadPullRequests.noMatches')}</p>
         )}

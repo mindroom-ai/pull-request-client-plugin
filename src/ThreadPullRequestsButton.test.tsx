@@ -166,15 +166,14 @@ describe('ThreadPullRequestsButton', () => {
     expect(view.queryByRole('searchbox')).toBeNull();
   });
 
-  it('filters a large list by repository, PR number or title, and folds merged PRs above the fixed worktree', async () => {
+  it('folds closed and merged PRs independently and reveals matches while filtering', async () => {
     withToken();
     const worktree = { ...WORKTREE, branch: 'update-navigation' };
     serve({
       1: pull('open'),
       2: pull('open', { draft: true }),
-      3: pull('closed'),
-      4: pull('merged', { title: 'Update navigation', head: { ref: worktree.branch } }),
-      5: pull('merged'),
+      3: pull('closed', { head: { ref: worktree.branch } }),
+      4: pull('merged', { title: 'Update navigation' }),
       6: pull('merged'),
       7: pull('merged'),
     });
@@ -183,11 +182,12 @@ describe('ThreadPullRequestsButton', () => {
       [worktree]
     );
     await openMenu(view);
-    const merged = await view.findByRole('menuitem', { name: 'Merged (4)' });
+    const merged = await view.findByRole('menuitem', { name: 'Merged (3)' });
+    const closed = view.getByRole('menuitem', { name: 'Closed (1)' });
     expect(rows(view).map((row) => row.textContent?.match(/#\d+/)?.[0])).toEqual([
       '#1',
       '#2',
-      '#3',
+      '#5',
       undefined,
     ]);
     const footer = rows(view).at(-1)!;
@@ -196,23 +196,59 @@ describe('ThreadPullRequestsButton', () => {
     expect(footer.textContent).toContain(worktree.branch);
     expect(footer.closest('.mrpr-thread-menu-rows')).toBeNull();
     await act(() => merged.click());
+    expect(closed.getAttribute('aria-expanded')).toBe('false');
+    await act(() => closed.click());
+    expect(merged.getAttribute('aria-expanded')).toBe('true');
     expect(rows(view)).toHaveLength(8);
     expect(footer.textContent).not.toContain(worktree.branch);
     expect(view.getByText('this worktree')).toBeTruthy();
-    await act(() => merged.click());
+    await act(() => closed.click());
+    expect(footer.textContent).toContain(worktree.branch);
+
     const input = view.getByRole('searchbox', { name: 'Filter 7 pull requests...' });
+    await search(input, 'mindroom-chat');
+    for (const name of ['Closed (1)', 'Merged (2)']) {
+      const fold = view.getByRole('menuitem', { name }) as HTMLButtonElement;
+      expect(fold.disabled).toBe(true);
+      expect(fold.getAttribute('aria-expanded')).toBe('true');
+    }
+    expect(rows(view)).toHaveLength(7);
+    expect(footer.textContent).not.toContain(worktree.branch);
     for (const [query, result] of [
       ['NAVIGATION', '#4'],
+      ['#3', '#3'],
       ['#6', '#6'],
       ['other', '#7'],
     ]) {
       await search(input, query);
-      expect(view.queryByRole('menuitem', { name: /^Merged \(/ })).toBeNull();
+      expect(view.queryByRole('menuitem', { name: /^(Closed|Merged) \(/ })).toBeNull();
       expect(rows(view)).toHaveLength(2);
       expect(rows(view)[0]?.textContent).toContain(result);
       expect(rows(view)[1]).toBe(footer);
-      expect(footer.textContent?.includes(worktree.branch)).toBe(result !== '#4');
+      expect(footer.textContent?.includes(worktree.branch)).toBe(result !== '#3');
     }
+    await act(() => view.getByRole('button', { name: 'Clear search' }).click());
+    expect(view.getByRole('menuitem', { name: 'Closed (1)' }).ariaExpanded).toBe('false');
+    expect(view.getByRole('menuitem', { name: 'Merged (3)' }).ariaExpanded).toBe('true');
+  });
+
+  it.each([
+    [6, 'open'],
+    [7, 'merged'],
+    [7, 'draft'],
+  ])('folds closed PRs as expected with %i links and one %s PR', async (count, state) => {
+    withToken();
+    serve({
+      1: pull(state === 'draft' ? 'open' : state, { draft: state === 'draft' }),
+      2: pull('closed'),
+    });
+    const { view } = await show(Array.from({ length: count }, (_, i) => ({ number: i + 1 })));
+    await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+    await openMenu(view);
+    expect(Boolean(view.queryByRole('menuitem', { name: 'Closed (1)' }))).toBe(state === 'draft');
+    const numbers = rows(view).map((row) => row.textContent?.match(/#\d+/)?.[0]);
+    expect(numbers.includes('#2')).toBe(state !== 'draft');
+    expect(numbers).toContain('#3');
   });
 
   it('shows all seven merged pull requests without a fold', async () => {
