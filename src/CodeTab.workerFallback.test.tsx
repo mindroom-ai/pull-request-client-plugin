@@ -27,7 +27,7 @@ vi.mock('@pierre/diffs/react', async (importOriginal) => {
   return {
     CodeView: forwardRef(function CodeView(_props, ref) {
       captured.manager = useContext(actual.WorkerPoolContext);
-      useImperativeHandle(ref, () => ({ scrollTo: vi.fn() }));
+      useImperativeHandle(ref, () => ({ scrollTo: vi.fn(), clearSelectedLines: vi.fn() }));
       return <div data-testid="diff-view" />;
     }),
     WorkerPoolContext: actual.WorkerPoolContext,
@@ -48,6 +48,8 @@ function renderCodeTab() {
     <QueryClientProvider client={client}>
       <GitHubServerContext.Provider value={{ server: undefined, pending: false }}>
         <CodeTab
+          notesRoomId="!workshop:example.org"
+          filesSha={undefined}
           pullRequest={{ owner: 'mindroom-ai', repo: 'mindroom-chat', number: 200 }}
           files={[
             {

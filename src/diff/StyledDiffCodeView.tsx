@@ -114,7 +114,8 @@ svg:is([data-change-icon], [data-rename-icon], [data-icon]) {
   height: 2rem !important;
   min-height: 2rem !important;
   padding-block: 0 !important;
-  padding-inline: 0.5rem 0.75rem !important;
+  --diffs-gap-inline: var(--mrpr-file-header-spacing, var(--diffs-gap-fallback));
+  padding-inline: var(--mrpr-file-header-spacing, 0.5rem 0.75rem) !important;
 }
 
 [data-diffs-header]:hover {
@@ -122,6 +123,28 @@ svg:is([data-change-icon], [data-rename-icon], [data-icon]) {
      of a full-width band that would look accidentally clipped at the gutter. */
   background-color: var(--code-background) !important;
   box-shadow: inset 3px 0 color-mix(in srgb, var(--code-foreground) 24%, transparent);
+}
+
+/* On touch, a tap still selects one line; swiping from its number must pan the diff. */
+@media (pointer: coarse) {
+  [data-interactive-line-numbers] [data-column-number] {
+    touch-action: pan-y;
+  }
+
+  /* Touch uses the header action; a hover button left by a swipe would intercept the next tap. */
+  [data-utility-button] {
+    display: none;
+  }
+}
+
+/* Pierre's pointer-only plus sits in the shadow gutter; the accessible action is in the header. */
+[data-utility-button] {
+  border-radius: 0.375rem;
+}
+
+/* Local notes can quote the original patch hunks, not the extra lines Pierre loads on demand. */
+[data-column-number][data-line-type="context-expanded"] [data-utility-button] {
+  display: none;
 }
 
 /* Hunk separators are the way to the unchanged lines between hunks. They keep the library's

@@ -216,8 +216,10 @@ describe('fetchPullRequest', () => {
 
 describe('fetchPullRequestFiles', () => {
   it('pages until a short page', async () => {
+    const sha = 'c'.repeat(40);
     const file = (i: number) => ({
       filename: `f${i}`,
+      contents_url: `https://api.github.com/repos/a/b/contents/f${i}?ref=${sha}`,
       status: 'modified',
       additions: 1,
       deletions: 0,
@@ -232,8 +234,28 @@ describe('fetchPullRequestFiles', () => {
     vi.stubGlobal('fetch', fetchMock);
     const files = await fetchPullRequestFiles(ref, undefined);
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(files).toHaveLength(203);
+    expect(files.files).toHaveLength(203);
+    expect(files.commitSha).toBe(sha);
     expect(String(fetchMock.mock.calls[0]![0])).toContain('/pulls/1/files?per_page=100&page=1');
+  });
+
+  it('ignores the base SHA in a deleted file’s Contents URL', async () => {
+    const request = vi.fn(async () =>
+      json([
+        {
+          filename: 'old.ts',
+          status: 'removed',
+          patch: '@@ -1 +0,0 @@\n-old',
+          contents_url: `https://api.github.com/repos/a/b/contents/old.ts?ref=${'a'.repeat(40)}`,
+        },
+      ])
+    );
+    vi.stubGlobal('fetch', request);
+    expect(await fetchPullRequestFiles(ref, undefined)).toMatchObject({
+      commitSha: undefined,
+      files: [{ path: 'old.ts' }],
+    });
+    expect(request).toHaveBeenCalledOnce();
   });
 
   it('maps a file', async () => {
@@ -252,7 +274,7 @@ describe('fetchPullRequestFiles', () => {
         ])
       )
     );
-    expect(await fetchPullRequestFiles(ref, undefined)).toEqual([
+    expect((await fetchPullRequestFiles(ref, undefined)).files).toEqual([
       {
         path: 'n.ts',
         previousPath: 'o.ts',

@@ -6,7 +6,7 @@
 // diff in place of the pull request's. Each file's header folds it, shows GitHub's line counts and
 // a viewed mark; the toolbar counts the viewed files and holds the display controls.
 import { usePluginTranslation } from '@mindroom/client-sdk/core';
-import { IconButton, IconTooltip, useThemeKind } from '@mindroom/client-sdk/ui';
+import { Button, IconButton, IconTooltip, useThemeKind } from '@mindroom/client-sdk/ui';
 import type {
   CodeViewDiffItem,
   CodeViewItem,
@@ -37,6 +37,7 @@ import {
   Columns2,
   FlaskConicalOff,
   FolderTree,
+  MessageSquarePlus,
   Pilcrow,
   Rows3,
   TextWrap,
@@ -81,6 +82,9 @@ import {
   reconstructOldFile,
   resolveFileDiffPath,
 } from './diff/diffRendering';
+import { DiffNoteAnnotation, DiffNoteEditor } from './diff/DiffNoteAnnotation';
+import { DiffNotesBar } from './diff/DiffNotesBar';
+import { useDiffNoteControls } from './diff/useDiffNoteControls';
 import { orderDiffFiles } from './diff/fileOrder.logic';
 import { LineDistribution } from './diff/LineDistribution';
 import {
@@ -92,7 +96,7 @@ import {
   toDistributionFiles,
 } from './diff/lineDistribution.logic';
 import { StyledDiffCodeView, type StyledDiffCodeViewOptions } from './diff/StyledDiffCodeView';
-import { annotationsKey, placeThreads, type ThreadGroup } from './diff/threadAnnotations';
+import { annotationsKey, type LineGroup } from './diff/threadAnnotations';
 import { useViewedFiles, type ViewedState } from './diff/viewedFiles';
 import {
   filePatch,
@@ -123,6 +127,7 @@ const REPLACE_FILE_COUNTS_CSS = `
 }`;
 
 const NO_THREADS: ReviewThread[] = [];
+const NO_DIFFS: readonly FileDiffMetadata[] = [];
 const NO_FOLDS: FileDiffFoldChoices = new Map();
 // Matches `@container (min-inline-size: 640px)` in styles.css where the Files tree sits beside diffs.
 const WIDE_TREE_MIN_WIDTH = 640;
@@ -216,7 +221,7 @@ function treeStatus(status: PullRequestFile['status']): GitStatus {
  * What the files' headers show and do. Pierre keeps the portals it draws headers into while their
  * items stay the same; the headers read this instead, so a mark or a fold shows at once.
  */
-type FileHeaderState = {
+type FileHeaderState = ReturnType<typeof useDiffNoteControls>['noteHeader'] & {
   statOf(path: string): { additions: number; deletions: number } | undefined;
   /** Undefined for a file the pull request does not change, which has no mark. */
   viewedOf(path: string): ViewedState | undefined;
@@ -304,21 +309,53 @@ function FileMeta({ path }: { path: string }) {
           )}
         </button>
       ) : null}
+      {header?.canAddNote(path) && (
+        <Button
+          className="mrpr-add-note"
+          size="sm"
+          fill="None"
+          aria-disabled={!!header.draftId}
+          aria-label={t('notes.addFor', { path })}
+          onClick={(event) => {
+            if (!header.draftId) header.addNote(path, event.currentTarget);
+          }}
+        >
+          <span className="mrpr-add-note-label">{t('notes.add')}</span>
+          <MessageSquarePlus aria-hidden className="mrpr-add-note-icon mrpr-button-icon" />
+        </Button>
+      )}
     </span>
   );
 }
 
 // Module level, so the view keeps the portals it drew them into; they read the rest from context.
-const renderHeaderPrefix = (item: CodeViewItem<ThreadGroup>) => <FoldToggle path={item.id} />;
-const renderHeaderMetadata = (item: CodeViewItem<ThreadGroup>) => <FileMeta path={item.id} />;
+const renderHeaderPrefix = (item: CodeViewItem<LineGroup>) => <FoldToggle path={item.id} />;
+const renderHeaderMetadata = (item: CodeViewItem<LineGroup>) => <FileMeta path={item.id} />;
 
-// The threads on one line of a diff, one card each.
-const renderAnnotation = (...[annotation]: CodeViewAnnotationArgs<ThreadGroup>) => (
-  <div className="mrpr-annotation">
-    {annotation.metadata.threads.map((thread) => (
-      <ReviewThreadCard key={thread.id} thread={thread} />
-    ))}
-  </div>
+// One portal for all the read-only GitHub threads and local notes on a side and line.
+function LineAnnotation({ metadata }: { metadata: LineGroup }) {
+  const header = useContext(FileHeaderContext);
+  return (
+    <div className="mrpr-annotation">
+      {metadata.threads.map((thread) => (
+        <ReviewThreadCard key={thread.id} thread={thread} />
+      ))}
+      {header &&
+        metadata.notes.map((note) => (
+          <DiffNoteAnnotation
+            key={note.id}
+            note={note}
+            onEdit={header.editNote}
+            draftId={header.draftId}
+            onRemove={header.removeNote}
+          />
+        ))}
+    </div>
+  );
+}
+
+const renderAnnotation = (...[annotation]: CodeViewAnnotationArgs<LineGroup>) => (
+  <LineAnnotation metadata={annotation.metadata} />
 );
 
 function ToolbarButton({
@@ -380,8 +417,11 @@ type Folds = {
 };
 
 export function CodeTab({
+  notesRoomId,
   pullRequest,
+  filesSha,
   files,
+  filesError,
   threads,
   commits,
   commit,
@@ -389,9 +429,14 @@ export function CodeTab({
   truncatedReviewComments,
   truncatedCommits,
 }: {
+  /** The actual room of the panel, not a room inferred for standalone GitHub access. */
+  notesRoomId: string | null;
   pullRequest: PullRequestRef;
-  /** The files of the pull request as a whole. */
-  files: PullRequestFile[];
+  /** The commit of the displayed PR files, if known. */
+  filesSha: string | undefined;
+  /** The last readable files for this PR and access, if any. */
+  files: PullRequestFile[] | undefined;
+  filesError?: { error: unknown; retry: () => void };
   threads: ListState<ReviewThread>;
   commits: ListState<Commit>;
   /** The SHA of the commit whose diff shows; undefined is All commits. */
@@ -460,7 +505,7 @@ export function CodeTab({
   };
   const access = useGitHubAccess();
   const canLoadDiffFiles = access.via !== undefined && !access.pending;
-  const viewerRef = useRef<CodeViewHandle<ThreadGroup, undefined>>(null);
+  const viewerRef = useRef<CodeViewHandle<LineGroup, undefined>>(null);
   const rowsRef = useRef(new Map<string, HTMLElement>());
   const foldButtonsRef = useRef(new Map<string, HTMLButtonElement>());
   const revealFocusFrameRef = useRef<number | null>(null);
@@ -487,7 +532,7 @@ export function CodeTab({
   // in the pull request, in a commit's view, and a file only a commit changes has none. A file
   // GitHub sends no patch for is marked against its blob, which changes with its content.
   const markTexts = useMemo(
-    () => new Map(files.map((file) => [file.path, markText(file)])),
+    () => new Map(files?.map((file) => [file.path, markText(file)])),
     [files]
   );
 
@@ -496,6 +541,8 @@ export function CodeTab({
   // folds. A fold is kept against the file as it is shown, so a push that changes the file drops
   // the fold too, as T3 Code keys it by the file's diff.
   const view = shownCommit ?? '';
+  const activeSha = shownCommit ?? filesSha ?? '';
+  const viewKind = shownCommit === undefined ? 'pull-request' : 'commit';
   const startFolds = (): Folds => ({ view, override: null, choices: NO_FOLDS, anchor: null });
   const [storedFolds, setFolds] = useState(startFolds);
   if (storedFolds.view !== view) setFolds(startFolds());
@@ -764,14 +811,56 @@ export function CodeTab({
     [shownDiffs, withoutDiff]
   );
 
-  const threadList = threads.status === 'success' ? threads.items : NO_THREADS;
-  const placed = useMemo(
-    () => placeThreads(shownDiffs, threadList, shownCommit !== undefined),
-    [shownDiffs, threadList, shownCommit]
-  );
+  // Nothing to show: the view has no file, every one is a hidden test, or only whitespace changed
+  // while whitespace changes are hidden.
+  const emptyNote = !viewFiles
+    ? undefined
+    : viewFiles.length === 0
+      ? t(shownCommit === undefined ? 'code.noChanges' : 'code.noCommitChanges')
+      : listed.length === 0
+        ? hiddenPresentNonTestCount > 0
+          ? t('code.distribution.noMatchingFiles')
+          : t('code.onlyTests')
+        : ignoreWhitespace &&
+            withoutDiff.length === 0 &&
+            shownDiffs.every(
+              (fileDiff) =>
+                fileDiff.hunks.length > 0 &&
+                fileDiff.hunks.every((hunk) => hunk.additionLines === 0 && hunk.deletionLines === 0)
+            )
+          ? t('code.onlyWhitespace')
+          : undefined;
+  const hasDiffs = Boolean(viewFiles && !emptyNote);
+
+  // An empty state replaces the viewer, even when the filtered patches still have hunks.
+  const renderedDiffs = hasDiffs ? shownDiffs : NO_DIFFS;
+  const {
+    draft,
+    updateDraft,
+    store,
+    notes,
+    noteError,
+    closeNoteEditor,
+    noteHeader,
+    canStartNote,
+    startNote,
+    placed,
+  } = useDiffNoteControls({
+    roomId: notesRoomId,
+    pullRequest,
+    renderedDiffs,
+    threads: threads.status === 'success' ? threads.items : NO_THREADS,
+    commitSha: activeSha,
+    viewKind,
+    diffStyle: prefs.diffStyle,
+    viewerRef,
+    rootRef,
+    diffsRef,
+    foldButtonsRef,
+  });
   const items = useMemo(
-    (): CodeViewDiffItem<ThreadGroup>[] =>
-      shownDiffs.map((fileDiff) => {
+    (): CodeViewDiffItem<LineGroup>[] =>
+      renderedDiffs.map((fileDiff) => {
         const path = resolveFileDiffPath(fileDiff);
         const annotations = placed.annotations.get(path) ?? [];
         const collapsed = collapsedOf(path);
@@ -789,13 +878,8 @@ export function CodeTab({
           ),
         };
       }),
-    [shownDiffs, placed, collapsedOf]
+    [renderedDiffs, placed, collapsedOf]
   );
-  const statusByPath = useMemo(
-    () => new Map((viewFiles ?? []).map((file) => [file.path, treeStatus(file.status)])),
-    [viewFiles]
-  );
-
   const marked = useMemo(
     () =>
       listed
@@ -803,26 +887,19 @@ export function CodeTab({
         .map((path) => ({ fileKey: path, path, patch: markTexts.get(path) ?? '' })),
     [listed, markTexts]
   );
-  const stats = useMemo(
-    () =>
-      new Map(
-        (viewFiles ?? []).map((file) => [
-          file.path,
-          { additions: file.additions, deletions: file.deletions },
-        ])
-      ),
-    [viewFiles]
-  );
   // Only listed files, so a folder's lines leave out hidden test files.
   const entries = useMemo(
     (): DiffFileTreeEntry[] =>
-      listed.map((path) => ({
-        path,
-        status: statusByPath.get(path) ?? 'modified',
-        additions: stats.get(path)?.additions ?? 0,
-        deletions: stats.get(path)?.deletions ?? 0,
-      })),
-    [listed, statusByPath, stats]
+      listed.map((path) => {
+        const source = sourceByPath.get(path);
+        return {
+          path,
+          status: source ? treeStatus(source.status) : 'modified',
+          additions: source?.additions ?? 0,
+          deletions: source?.deletions ?? 0,
+        };
+      }),
+    [listed, sourceByPath]
   );
 
   const updateFolds = useCallback(
@@ -885,7 +962,7 @@ export function CodeTab({
   );
   const header = useMemo<FileHeaderState>(
     () => ({
-      statOf: (path) => stats.get(path),
+      statOf: (path) => sourceByPath.get(path),
       viewedOf: (path) => {
         const patch = markTexts.get(path);
         return patch === undefined ? undefined : viewed.stateOf(path, patch);
@@ -894,8 +971,9 @@ export function CodeTab({
       foldedOf: collapsedOf,
       toggleFolded,
       foldButtons: foldButtonsRef.current,
+      ...noteHeader,
     }),
-    [stats, markTexts, viewed, setViewed, collapsedOf, toggleFolded]
+    [sourceByPath, markTexts, viewed, setViewed, collapsedOf, toggleFolded, noteHeader]
   );
   const allFolded = areAllDiffFilesCollapsed(
     items.map((item) => item.id),
@@ -1001,27 +1079,6 @@ export function CodeTab({
       ),
     [withoutDiff, t]
   );
-
-  // Nothing to show: the view has no file, every one is a hidden test, or only whitespace changed
-  // while whitespace changes are hidden.
-  const emptyNote = !viewFiles
-    ? undefined
-    : viewFiles.length === 0
-      ? t(shownCommit === undefined ? 'code.noChanges' : 'code.noCommitChanges')
-      : listed.length === 0
-        ? hiddenPresentNonTestCount > 0
-          ? t('code.distribution.noMatchingFiles')
-          : t('code.onlyTests')
-        : ignoreWhitespace &&
-            withoutDiff.length === 0 &&
-            shownDiffs.every(
-              (fileDiff) =>
-                fileDiff.hunks.length > 0 &&
-                fileDiff.hunks.every((hunk) => hunk.additionLines === 0 && hunk.deletionLines === 0)
-            )
-          ? t('code.onlyWhitespace')
-          : undefined;
-  const hasDiffs = Boolean(viewFiles && !emptyNote);
 
   // Give the stacked tree inside CodeView's auto-height header a concrete max-block-size derived
   // from the diffs viewport height (percentage max-block-size resolves to none there).
@@ -1141,7 +1198,7 @@ export function CodeTab({
     ]
   );
 
-  const diffViewOptions = useMemo<StyledDiffCodeViewOptions<ThreadGroup>>(
+  const diffViewOptions = useMemo<StyledDiffCodeViewOptions<LineGroup>>(
     () => ({
       theme: DIFF_THEME_NAMES[themeKind],
       themeType: themeKind,
@@ -1149,9 +1206,22 @@ export function CodeTab({
       overflow: prefs.wrap ? 'wrap' : 'scroll',
       lineDiffType: 'none',
       stickyHeaders: true,
+      enableLineSelection: canStartNote,
+      enableGutterUtility: canStartNote,
+      onGutterUtilityClick: canStartNote
+        ? (range, { item }) => startNote(item.id, range)
+        : undefined,
       loadDiffFiles: canLoadDiffFiles ? loadDiffFiles : undefined,
     }),
-    [themeKind, prefs.diffStyle, prefs.wrap, canLoadDiffFiles, loadDiffFiles]
+    [
+      themeKind,
+      prefs.diffStyle,
+      prefs.wrap,
+      canLoadDiffFiles,
+      loadDiffFiles,
+      canStartNote,
+      startNote,
+    ]
   );
 
   const showCommitCut = truncatedCommits !== undefined && truncatedCommits > 0;
@@ -1239,7 +1309,7 @@ export function CodeTab({
               <TextWrap aria-hidden className="mrpr-button-icon" />
             </ToolbarButton>
           </span>
-          {items.length > 0 && !emptyNote ? (
+          {items.length > 0 ? (
             <ToolbarButton
               label={t(allFolded ? 'code.expandAll' : 'code.collapseAll')}
               onClick={() =>
@@ -1300,11 +1370,12 @@ export function CodeTab({
         </div>
       </div>
       {/* A list that did not load leaves the diffs whole; it says so, with a retry, above them. */}
-      {commits.status === 'error' ||
-      threads.status === 'error' ||
-      showReviewCommentCut ||
-      showCommitCut ||
-      expandFailurePath !== null ? (
+      {(files !== undefined || viewFiles !== undefined) &&
+      (commits.status === 'error' ||
+        threads.status === 'error' ||
+        showReviewCommentCut ||
+        showCommitCut ||
+        expandFailurePath !== null) ? (
         <div className="mrpr-code-notices">
           {commits.status === 'error' ? (
             <GitHubErrorState compact error={commits.error} onRetry={commits.retry} />
@@ -1331,9 +1402,33 @@ export function CodeTab({
           ) : null}
         </div>
       ) : null}
+      {store && (
+        <DiffNotesBar
+          notes={notes}
+          offDiff={viewFiles ? placed.offDiffNotes : []}
+          store={store}
+          editing={!!draft && !draft.file}
+          draftId={noteHeader.draftId}
+          onEdit={noteHeader.editNote}
+          onRemove={noteHeader.removeNote}
+        />
+      )}
+      {noteError && (
+        <p className="mrpr-status" role="alert">
+          {t('notes.storageError')}
+        </p>
+      )}
+      {store && draft && (
+        <DiffNoteEditor
+          draft={draft}
+          onChange={updateDraft}
+          onSave={store.save}
+          onClose={closeNoteEditor}
+        />
+      )}
       {/* Another view starts with the bar closed. */}
-      <OffDiffThreads key={view} threads={placed.offDiff} />
-      {viewFiles && emptyNote ? (
+      {viewFiles && <OffDiffThreads key={view} threads={placed.offDiff} />}
+      {emptyNote ? (
         <div className="mrpr-panel-note">
           <p className="mrpr-status">{emptyNote}</p>
           {listed.length === 0 && hiddenPresentNonTestCount > 0 ? (
@@ -1342,7 +1437,7 @@ export function CodeTab({
             </button>
           ) : null}
         </div>
-      ) : viewFiles ? (
+      ) : hasDiffs ? (
         <div className="mrpr-code-body">
           {showSidebar ? (
             <FileTreeColumn>
@@ -1364,7 +1459,7 @@ export function CodeTab({
             <FileHeaderContext.Provider value={header}>
               <DiffWorkerPool>
                 {/* The viewer must own its scroll element to position virtual rows within it. */}
-                <StyledDiffCodeView<ThreadGroup>
+                <StyledDiffCodeView<LineGroup>
                   viewerRef={viewerRef}
                   items={items}
                   options={diffViewOptions}
@@ -1381,12 +1476,14 @@ export function CodeTab({
         </div>
       ) : (
         <div className="mrpr-panel-note">
-          {commitFiles.isError ? (
+          {shownCommit !== undefined && commitFiles.isError ? (
             <GitHubErrorState
               compact
               error={commitFiles.error}
               onRetry={() => void commitFiles.refetch()}
             />
+          ) : shownCommit === undefined && filesError ? (
+            <GitHubErrorState compact error={filesError.error} onRetry={filesError.retry} />
           ) : (
             <p className="mrpr-status">{t('loadingFiles')}</p>
           )}

@@ -16,6 +16,7 @@ import {
 } from './testing/matrixClient';
 import PullRequestPanel from './PullRequestPanel';
 import { resetPullRequestActions } from './actions/usePullRequestActions';
+import { pullRequestKey } from './queries';
 import { useShownPullRequest } from './shownPullRequest';
 import { githubServer } from './testing/mindroomServer';
 
@@ -31,13 +32,17 @@ vi.mock('@mindroom/client-sdk/server', async (importOriginal) => ({
 
 vi.mock('./CodeTab', async () => {
   const { useState } = await import('react');
+  const { GitHubErrorState } = await import('./GitHubErrorState');
   type List = { status: string; items?: { id?: number; sha?: string }[] };
   const listed = (list: List, key: 'id' | 'sha') =>
     list.items ? list.items.map((item) => item[key]).join(',') : list.status;
   let mounts = 0;
   return {
     CodeTab: function CodeTab(props: {
-      files: { path: string }[];
+      notesRoomId: string | null;
+      filesSha: string | undefined;
+      files?: { path: string }[];
+      filesError?: { error: unknown; retry: () => void };
       threads: List;
       commits: List;
       commit?: string;
@@ -46,6 +51,17 @@ vi.mock('./CodeTab', async () => {
       truncatedCommits?: number;
     }) {
       const [mount] = useState(() => (mounts += 1));
+      if (!props.files) {
+        return props.filesError ? (
+          <GitHubErrorState
+            compact
+            error={props.filesError.error}
+            onRetry={props.filesError.retry}
+          />
+        ) : (
+          <p>Loading files…</p>
+        );
+      }
       return (
         <div>
           <ul aria-label="Changed files">
@@ -53,6 +69,8 @@ vi.mock('./CodeTab', async () => {
               <li key={file.path}>{file.path}</li>
             ))}
           </ul>
+          <p data-testid="notes-head">{props.filesSha}</p>
+          <p data-testid="notes-room">{props.notesRoomId ?? 'No room'}</p>
           <p data-testid="code-threads">{listed(props.threads, 'id')}</p>
           <p data-testid="code-commits">{listed(props.commits, 'sha')}</p>
           <p data-testid="code-commit">{props.commit ?? 'all'}</p>
@@ -479,6 +497,88 @@ describe('PullRequestPanel', () => {
     await click(view.getByRole('tab', { name: 'Code' }));
     expect(await view.findByText('src/a.ts')).toBeTruthy();
     expect(filesRequests()).toHaveLength(1);
+  });
+
+  it('keeps the Code files and their own SHA when the summary changes and a file refresh fails', async () => {
+    const ref = { owner: 'acme', repo: 'garden', number: 8 };
+    const previous = 'a'.repeat(40);
+    let head = previous;
+    let finish!: (value: Response) => void;
+    fetchMock.mockImplementation(async (url) => {
+      if (!url.includes('/files?'))
+        return respond(pull({ title: 'Review garden changes', head: { sha: head } }));
+      return head === previous
+        ? respond([
+            {
+              filename: 'garden/fern.ts',
+              status: 'modified',
+              contents_url: `https://api.github.com/repos/acme/garden/contents/garden/fern.ts?ref=${previous}`,
+            },
+          ])
+        : new Promise<Response>((resolve) => {
+            finish = resolve;
+          });
+    });
+    const view = await show(ref);
+    await view.findByText('Review garden changes');
+    await click(view.getByRole('tab', { name: 'Code' }));
+    const file = await view.findByText('garden/fern.ts');
+    expect(view.getByTestId('notes-head').textContent).toBe(previous);
+
+    head = 'b'.repeat(40);
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: [...pullRequestKey(ref), false], exact: true });
+    });
+    expect(filesRequests()).toHaveLength(1);
+    expect(view.getByTestId('notes-head').textContent).toBe(previous);
+
+    const filesKey = [...pullRequestKey(ref), false, 'files'];
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: filesKey, exact: true });
+    });
+    await waitUntil(() => expect(filesRequests()).toHaveLength(2));
+    expect(view.queryByText('garden/fern.ts')).toBe(file);
+    expect(view.getByTestId('notes-head').textContent).toBe(previous);
+
+    await act(async () => finish(respond({}, 404)));
+    await waitUntil(() => expect(client.getQueryState(filesKey)?.status).toBe('error'));
+    expect(view.queryByText('garden/fern.ts')).toBe(file);
+    expect(view.getByTestId('notes-head').textContent).toBe(previous);
+  });
+
+  it('uses the summary head only for deletion-only files, not mixed refs or missing provenance', async () => {
+    const ref = { owner: 'acme', repo: 'garden', number: 8 };
+    const head = 'a'.repeat(40);
+    const file = (name: string, status: string, sha?: string) => ({
+      filename: name,
+      status,
+      contents_url: sha && `https://api.github.com/repos/acme/garden/contents/${name}?ref=${sha}`,
+    });
+    const removed = file('moss.ts', 'removed', 'f'.repeat(40));
+    const fern = file('fern.ts', 'modified', 'b'.repeat(40));
+    let files = [removed];
+    fetchMock.mockImplementation(async (url) =>
+      url.includes('/files?') ? respond(files) : respond(pull({ head: { sha: head } }))
+    );
+    const view = await show(ref);
+    await click(await view.findByRole('tab', { name: 'Code' }));
+    await view.findByText('moss.ts');
+    expect(view.getByTestId('notes-head').textContent).toBe(head);
+
+    for (const [batch, sha] of [
+      [[removed, fern, file('oak.ts', 'modified', head)], ''],
+      [[removed, fern, file('oak.ts', 'modified')], ''],
+      [[removed, fern], 'b'.repeat(40)],
+    ] as const) {
+      files = [...batch];
+      await act(async () => {
+        await client.invalidateQueries({
+          queryKey: [...pullRequestKey(ref), false, 'files'],
+          exact: true,
+        });
+      });
+      await waitUntil(() => expect(view.getByTestId('notes-head').textContent).toBe(sha));
+    }
   });
 
   it('shows the error state when the files do not load', async () => {
@@ -1046,8 +1146,28 @@ describe('PullRequestPanel', () => {
       await click(view.getByRole('tab', { name: 'Code' }));
       expect(await view.findByText('abcdef1234,bcdef12345')).toBeTruthy();
       expect((await view.findByTestId('code-threads')).textContent).toBe('1,3');
+      expect(view.getByTestId('notes-room').textContent).toBe('!room:example.org');
       expect(view.getByTestId('code-commit').textContent).toBe('all');
       expect(commitsRequests()).toHaveLength(1);
+    });
+
+    it('does not use the standalone auth room as the notes room', async () => {
+      serve(withHead(), {
+        files: [{ filename: 'tea.txt', status: 'modified', additions: 1, deletions: 1 }],
+      });
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = await renderPluginComponent(
+        <QueryClientProvider client={queryClient}>
+          <PullRequestPanel
+            roomId="!garden:example.org"
+            request={REQUEST}
+            standalone={{ linkedSessions: null }}
+          />
+        </QueryClientProvider>,
+        { id: 'pull-requests', plugin, client: emptyMatrixClient }
+      );
+      await click(await view.findByRole('tab', { name: 'Code' }));
+      expect((await view.findByTestId('notes-room')).textContent).toBe('No room');
     });
 
     it('tells the Code tab when the review comments do not load', async () => {

@@ -13,6 +13,7 @@ import {
   refreshPullRequestIfStale,
   reloadPullRequest,
   usePullRequest,
+  usePullRequestFiles,
 } from './queries';
 
 const REF = { owner: 'o', repo: 'r', number: 7 };
@@ -197,4 +198,118 @@ describe('pullRequestQuery reload and merged monotonicity', () => {
     expect(state.data).toMatchObject({ state: 'merged', mergedAt: '2026-11-16T00:00:00Z' });
     view.unmount();
   });
+});
+
+it('keeps files readable without revalidating a page that names a different head', async () => {
+  client = new QueryClient();
+  const old = 'a'.repeat(40);
+  const head = 'b'.repeat(40);
+  const request = vi.fn(async (url: string, _init?: RequestInit) => {
+    const page = new URL(url).searchParams.get('page');
+    const files = Array.from({ length: page === '1' ? 100 : 1 }, (_, i) => ({
+      filename: `plant-${page}-${i}.ts`,
+      contents_url: `https://api.github.com/repos/o/r/contents/plant?ref=${page === '1' ? head : old}`,
+      patch: '@@ -1 +1 @@\n-old\n+plant',
+    }));
+    return Response.json(files);
+  });
+  vi.stubGlobal('fetch', request);
+  function Probe() {
+    const query = usePullRequestFiles(REF, true);
+    const batch = query.data;
+    return createElement(
+      'div',
+      null,
+      batch ? `${batch.files.length} files, commit: ${batch.commitSha ?? 'unknown'}` : query.status
+    );
+  }
+  const view = await renderPluginComponent(
+    createElement(QueryClientProvider, { client }, createElement(Probe)),
+    { id: 'pull-requests', plugin }
+  );
+  expect(await view.findByText('101 files, commit: unknown')).toBeTruthy();
+  expect(
+    request.mock.calls.map(([url, init]) => [new URL(url).searchParams.get('page'), init?.cache])
+  ).toEqual([
+    ['1', 'default'],
+    ['2', 'default'],
+  ]);
+});
+
+it.each([false, true])(
+  'reuses the normal files cache with no extra head read when the file identifies its head (signed in: %s)',
+  async (signedIn) => {
+    client = new QueryClient();
+    if (signedIn)
+      localStorage.setItem(
+        'mindroom.plugin:%40plugin-tester%3Aexample.org/pull-requests/githubToken',
+        'test-github-token'
+      );
+    const head = 'a'.repeat(40);
+    const request = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (!url.includes('/files?')) return new Response(null, { status: 503 });
+      return Response.json([
+        {
+          filename: 'plant.ts',
+          contents_url: `https://api.github.com/repos/o/r/contents/plant.ts?ref=${head}`,
+          patch: '@@ -1 +1 @@\n-old\n+plant',
+        },
+      ]);
+    });
+    vi.stubGlobal('fetch', request);
+    function Probe() {
+      const query = usePullRequestFiles(REF, true);
+      return createElement(
+        'div',
+        null,
+        query.data?.commitSha === head ? query.data.files[0]?.path : query.status
+      );
+    }
+    const view = await renderPluginComponent(
+      createElement(QueryClientProvider, { client }, createElement(Probe)),
+      { id: 'pull-requests', plugin }
+    );
+    await vi.waitFor(() =>
+      expect(request.mock.calls).toEqual([
+        [
+          expect.stringContaining('/files?'),
+          expect.objectContaining({ cache: signedIn ? 'no-cache' : 'default' }),
+        ],
+      ])
+    );
+    expect(await view.findByText('plant.ts')).toBeTruthy();
+  }
+);
+
+it.each(['PR', 'access'] as const)('does not reuse files from another %s', async (scope) => {
+  client = new QueryClient();
+  const request = vi
+    .fn<() => Promise<Response>>()
+    .mockResolvedValueOnce(Response.json([{ filename: 'old-garden.ts' }]))
+    .mockImplementation(() => new Promise(() => {}));
+  vi.stubGlobal('fetch', request);
+  const mount = (ref: typeof REF) => {
+    function Probe() {
+      const { data } = usePullRequestFiles(ref, true);
+      return createElement('p', null, data?.files[0]?.path ?? 'Loading files');
+    }
+    return renderPluginComponent(
+      createElement(QueryClientProvider, { client }, createElement(Probe)),
+      { id: 'pull-requests', plugin }
+    );
+  };
+  const previous = await mount(REF);
+  await previous.findByText('old-garden.ts');
+  previous.unmount();
+
+  if (scope === 'access')
+    localStorage.setItem(
+      'mindroom.plugin:%40plugin-tester%3Aexample.org/pull-requests/githubToken',
+      'test-github-token'
+    );
+  const next = await mount(scope === 'PR' ? { ...REF, number: 8 } : REF);
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(next.queryByText('old-garden.ts')).toBeNull();
+  expect(next.getByText('Loading files')).toBeTruthy();
+  next.unmount();
 });

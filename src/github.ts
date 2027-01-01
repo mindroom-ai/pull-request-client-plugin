@@ -7,6 +7,10 @@ import { extractGitHubBodyMeta, type GitHubBodyMeta } from './githubBody';
 import { imageSources, type ImageSources } from './images';
 import { GIT_LFS_POINTER_HEADER, MAX_DIFF_BLOB_BYTES, type DiffSource } from './diff/diffSource';
 
+/** A full GitHub commit ID, not a ref name or an abbreviated object ID. */
+export const isCommitSha = (value: unknown): value is string =>
+  typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(value);
+
 export type PullRequestRef = { owner: string; repo: string; number: number };
 
 export type Actor = {
@@ -570,20 +574,24 @@ export async function fetchPullRequestFiles(
   ref: PullRequestRef,
   token: GitHubAuth | undefined,
   signal?: AbortSignal
-): Promise<PullRequestFile[]> {
+): Promise<{ files: PullRequestFile[]; commitSha: string | undefined }> {
   const url = `${pullRequestUrl(ref)}/files`;
   const files: PullRequestFile[] = [];
+  const refs = new Set<string | undefined>();
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const raw = await getJson(
-      `/repos/${ref.owner}/${ref.repo}/pulls/${ref.number}/files?per_page=${PAGE_SIZE}&page=${page}`,
-      token,
-      signal
-    );
+    const path = `${repoPath(ref)}/pulls/${ref.number}/files?per_page=${PAGE_SIZE}&page=${page}`;
+    const raw = await getJson(path, token, signal);
     if (!Array.isArray(raw)) throw new GitHubError('failed', 200);
+    // Deleted files name the base commit, not the code on the head side of the diff.
+    for (const file of list(raw)) {
+      if (file.status === 'removed') continue;
+      const ref = new URLSearchParams(text(file.contents_url).split('?')[1]).get('ref');
+      refs.add(isCommitSha(ref) ? ref.toLowerCase() : undefined);
+    }
     files.push(...mapFiles(raw, url));
     if (raw.length < PAGE_SIZE) break;
   }
-  return files;
+  return { files, commitSha: refs.size === 1 ? refs.values().next().value : undefined };
 }
 
 /**
