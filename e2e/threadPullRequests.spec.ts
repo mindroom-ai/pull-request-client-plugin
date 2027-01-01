@@ -251,8 +251,11 @@ const MENU_ORDER: Pull[] = [
   PULLS.rateLimit,
 ];
 
-const ACTIVE_MENU_ORDER = MENU_ORDER.filter((pull) => pull.state !== 'merged');
-const MERGED_COUNT = MENU_ORDER.length - ACTIVE_MENU_ORDER.length;
+const ACTIVE_MENU_ORDER = MENU_ORDER.filter(
+  (pull) => pull.state === 'open' || pull.state === 'draft'
+);
+const CLOSED_COUNT = MENU_ORDER.filter((pull) => pull.state === 'closed').length;
+const MERGED_COUNT = MENU_ORDER.length - ACTIVE_MENU_ORDER.length - CLOSED_COUNT;
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 // The last activity, from one moment, so that answers sent apart tie and keep their link order.
@@ -1684,16 +1687,26 @@ test("the open thread's pull requests are one button in its banner, whose menu l
   await page.keyboard.press('Tab');
   await expect(tooltip).toHaveCount(0);
 
-  // The menu: every pull request, open, draft, closed then merged, each newest activity first,
+  // The menu: open and draft first, then separate disclosures for closed and merged,
   // then the worktree; inside the window, its items scrolling inside it.
   const items = await openPrMenu(page);
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   await expect(tooltip).toHaveCount(0);
+  const closed = prMenu(page).getByRole('menuitem', { name: `Closed (${CLOSED_COUNT})` });
+  const merged = prMenu(page).getByRole('menuitem', { name: `Merged (${MERGED_COUNT})` });
+  await expect(closed).toHaveAttribute('aria-expanded', 'false');
+  await expect(merged).toHaveAttribute('aria-expanded', 'false');
   await expect(items).toHaveCount(ACTIVE_MENU_ORDER.length + 1);
   await expectItems(items, ACTIVE_MENU_ORDER);
-  const merged = prMenu(page).getByRole('menuitem', { name: `Merged (${MERGED_COUNT})` });
-  await expect(merged).toHaveAttribute('aria-expanded', 'false');
   await items.nth(ACTIVE_MENU_ORDER.length - 1).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(closed).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(closed).toHaveAttribute('aria-expanded', 'true');
+  await expect(merged).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('ArrowDown');
+  await expect(items.nth(ACTIVE_MENU_ORDER.length)).toBeFocused();
+  await items.nth(ACTIVE_MENU_ORDER.length + CLOSED_COUNT - 1).focus();
   await page.keyboard.press('ArrowDown');
   await expect(merged).toBeFocused();
   await page.keyboard.press('Enter');
@@ -1777,7 +1790,7 @@ test("the open thread's pull requests are one button in its banner, whose menu l
   // An item opens its pull request in the panel and closes the menu; opened again, the menu marks
   // that item current.
   const { checkoutClock } = PULLS;
-  const index = MENU_ORDER.indexOf(checkoutClock);
+  const index = ACTIVE_MENU_ORDER.indexOf(checkoutClock);
   await (await openPrMenu(page)).nth(index).click();
   await expect(prMenu(page)).toHaveCount(0);
   await expect(panel(page).locator('.mrpr-panel-title')).toHaveText(checkoutClock.title, {
@@ -1854,6 +1867,8 @@ test('a menu item keeps the focus when a later answer moves it', async ({ page }
   await openRoom(page);
   await openProgram(page);
   const items = await openPrMenu(page);
+  const closed = prMenu(page).getByRole('menuitem', { name: `Closed (${CLOSED_COUNT})` });
+  await expect(closed).toHaveAttribute('aria-expanded', 'false');
   const waiting = ACTIVE_MENU_ORDER.filter((pull) => pull !== avatarCache);
   await expectItems(items, [...waiting, avatarCache]);
   await expect(items.nth(waiting.indexOf(exportCsv))).toContainText(exportCsv.title, {
@@ -1882,10 +1897,67 @@ test('a menu item keeps the focus when a later answer moves it', async ({ page }
   // And the arrow keys go on from there.
   await page.keyboard.press('ArrowDown');
   await expect(items.nth(ACTIVE_MENU_ORDER.indexOf(auditLog) + 1)).toBeFocused();
+  await items.nth(ACTIVE_MENU_ORDER.length - 1).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(closed).toBeFocused();
   await page.keyboard.press('Escape');
+  await expect(prButton(page)).toBeFocused();
   expect(unanswered).toEqual([]);
   expect(warnings).toEqual([]);
 });
+
+for (const expanded of [true, false]) {
+  const group = expanded ? 'expanded' : 'collapsed';
+  test(`a loading menu item leaves focus in the menu when it moves into the ${group} Closed group`, async ({
+    page,
+  }) => {
+    test.setTimeout(4 * 60_000);
+    const unanswered = await stubGitHub(page);
+    const { avatarCache } = PULLS;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(`https://api.github.com${pullPath(avatarCache)}`, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await held;
+      await route.fulfill({
+        headers: CORS,
+        json: apiPull({ ...avatarCache, state: 'closed', updated: 43 }),
+      });
+    });
+    await openRoom(page);
+    await openProgram(page);
+    const items = await openPrMenu(page);
+    const closed = prMenu(page).getByRole('menuitem', { name: /^Closed \(/ });
+    await expect(closed).toHaveText(`Closed (${CLOSED_COUNT})`);
+    if (expanded) {
+      await closed.focus();
+      await page.keyboard.press('Enter');
+    }
+    await expect(closed).toHaveAttribute('aria-expanded', String(expanded));
+
+    const waiting = items.filter({ hasText: `${avatarCache.repo} #${avatarCache.number}` });
+    await expect(waiting).not.toContainText(avatarCache.title);
+    await waiting.focus();
+    await expect(waiting).toBeFocused();
+    release();
+    await expect(closed).toHaveText(`Closed (${CLOSED_COUNT + 1})`, { timeout: 30_000 });
+    await expect(closed).toHaveAttribute('aria-expanded', String(expanded));
+    if (expanded) {
+      await expect(waiting).toContainText(avatarCache.title);
+      await expect(waiting).toBeFocused();
+    } else {
+      await expect(waiting).toHaveCount(0);
+      await expect(closed).toBeFocused();
+    }
+    await page.keyboard.press('ArrowDown');
+    await expect(
+      prMenu(page).getByRole('menuitem', { name: `Merged (${MERGED_COUNT})` })
+    ).toBeFocused();
+    expect(unanswered).toEqual([]);
+  });
+}
 
 test("on a phone the open thread's pull requests menu fits the window and opens the panel", async ({
   browser,
@@ -1907,10 +1979,15 @@ test("on a phone the open thread's pull requests menu fits the window and opens 
     expect(ours.middle).toBeCloseTo(theirs.middle, 1);
     await shot(page, 'phone-menu-button');
     const items = await openPrMenu(page);
+    const closed = prMenu(page).getByRole('menuitem', { name: `Closed (${CLOSED_COUNT})` });
+    const merged = prMenu(page).getByRole('menuitem', { name: `Merged (${MERGED_COUNT})` });
+    await expect(closed).toHaveAttribute('aria-expanded', 'false');
+    await expect(merged).toHaveAttribute('aria-expanded', 'false');
     await expect(items).toHaveCount(ACTIVE_MENU_ORDER.length);
-    await prMenu(page)
-      .getByRole('menuitem', { name: `Merged (${MERGED_COUNT})` })
-      .tap();
+    await closed.tap();
+    await expect(items).toHaveCount(ACTIVE_MENU_ORDER.length + CLOSED_COUNT);
+    await expect(merged).toHaveAttribute('aria-expanded', 'false');
+    await merged.tap();
     await expect(items).toHaveCount(ALL_PULLS.length);
     await expect(items.nth(0)).toContainText(PULLS.sessionStore.title, { timeout: 30_000 });
     await expectItems(items, MENU_ORDER);

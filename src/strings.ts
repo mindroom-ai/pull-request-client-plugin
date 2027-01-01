@@ -478,6 +478,7 @@ export const en = {
     buttonWithState_one: 'Pull request: {{state}}',
     buttonWithState_other: 'Pull requests ({{count}}): {{state}}',
     filter: 'Filter {{count}} pull requests...',
+    closed: 'Closed ({{count}})',
     merged: 'Merged ({{count}})',
     noMatches: 'No matching pull requests',
   },
