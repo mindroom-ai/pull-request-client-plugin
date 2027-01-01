@@ -622,6 +622,26 @@ describe('ThreadPullRequestsButton', () => {
     expect(document.activeElement).toBe(merged);
   });
 
+  it('keeps the focus on a loading row that moves into the expanded Closed group', async () => {
+    withToken();
+    serve({ 1: pull('open'), 2: pull('closed'), 7: pull('closed') }, 7);
+    const { view } = await show(Array.from({ length: 7 }, (_, i) => ({ number: i + 1 })));
+    await openMenu(view);
+    const closed = await view.findByRole('menuitem', { name: 'Closed (1)' });
+    await act(() => closed.click());
+    await vi.waitFor(() =>
+      expect(pullRequestRequests().some(([url]) => url.endsWith('/pulls/7'))).toBe(true)
+    );
+    const waiting = view.getByRole('menuitem', { name: 'mindroom-chat #7' });
+    waiting.focus();
+    expect(document.activeElement).toBe(waiting);
+    await act(() => held.release());
+    const expanded = await view.findByRole('menuitem', { name: 'Closed (2)' });
+    expect(expanded.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(waiting);
+    expect(rows(view).at(-1)).toBe(waiting);
+  });
+
   it('marks the row of the pull request the open panel shows, in any letter case', async () => {
     page.panel = { isOpen: true, open: vi.fn() };
     setShownPullRequest(ROOM_ID, { owner: 'MindRoom-AI', repo: 'MindRoom-Chat', number: 2 });

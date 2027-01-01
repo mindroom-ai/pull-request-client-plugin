@@ -206,11 +206,9 @@ export function ThreadPullRequestMenuRows({
   const filtering = Boolean(filter);
   const closedExpanded = showClosed || filtering;
   const mergedExpanded = showMerged || filtering;
-  const displayed = [
-    ...others,
-    ...(closedExpanded ? closed : []),
-    ...(mergedExpanded ? merged : []),
-  ];
+  const visibleClosed = closedExpanded ? closed : [];
+  const visibleMerged = mergedExpanded ? merged : [];
+  const displayed = [...others, ...visibleClosed, ...visibleMerged];
   const rows = (items: typeof matches) =>
     items.map(({ ref }) => (
       <PullRequestMenuItem
@@ -225,24 +223,22 @@ export function ThreadPullRequestMenuRows({
     ));
   const disclosure = (
     state: 'closed' | 'merged',
-    items: typeof matches,
+    count: number,
     expanded: boolean,
     toggle: () => void
   ) =>
-    items.length > 0 && (
-      <>
-        <button
-          type="button"
-          role="menuitem"
-          className="mrpr-button"
-          aria-expanded={expanded}
-          disabled={filtering}
-          onClick={toggle}
-        >
-          {t(`threadPullRequests.${state}`, { count: items.length })}
-        </button>
-        {expanded && rows(items)}
-      </>
+    count > 0 && (
+      <button
+        key={state}
+        type="button"
+        role="menuitem"
+        className="mrpr-button"
+        aria-expanded={expanded}
+        disabled={filtering}
+        onClick={toggle}
+      >
+        {t(`threadPullRequests.${state}`, { count })}
+      </button>
     );
   const placeholder = t('threadPullRequests.filter', { count: pullRequests.length });
   return (
@@ -261,9 +257,14 @@ export function ThreadPullRequestMenuRows({
         </div>
       )}
       <div className="mrpr-thread-menu-rows">
-        {rows(others)}
-        {disclosure('closed', closed, closedExpanded, () => setShowClosed((show) => !show))}
-        {disclosure('merged', merged, mergedExpanded, () => setShowMerged((show) => !show))}
+        {/* Keep PRs as keyed siblings so a late answer can move a visible row without remounting it. */}
+        {[
+          ...rows(others),
+          disclosure('closed', closed.length, closedExpanded, () => setShowClosed((show) => !show)),
+          ...rows(visibleClosed),
+          disclosure('merged', merged.length, mergedExpanded, () => setShowMerged((show) => !show)),
+          ...rows(visibleMerged),
+        ]}
         {!matches.length && filter && (
           <p className="mrpr-status">{t('threadPullRequests.noMatches')}</p>
         )}
